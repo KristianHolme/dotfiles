@@ -11,20 +11,20 @@ set -Eeuo pipefail
 # - go-yq (mikefarah/yq): bootstrapped via bin immediately after bin self-install (before packages.toml);
 #   also listed in packages.toml [bin.replica] for updates on re-runs.
 # - GNU stow: built from source into ~/.local (not available via bin).
-# - Neovim: AppImage + glibc-aware repo (neovim vs neovim-releases), not via bin.
-# - juliaup (curl); optional Cursor CLI (gum confirm → official curl installer); tpm.
+# - Neovim AppImage via bin, glibc-aware repo (neovim vs neovim-releases).
+# - juliaup (curl); optional Cursor CLI (gum confirm → official curl installer).
 # - uv tool install for Python CLIs (packages.toml [uv.replica].install, e.g. trash-cli/trash-list).
 # - Optional (--zotero, or zotero-cli already on PATH): zotero-mcp-server → zotero-cli from
 #   [uv.replica].zotero, configured for the Zotero Web API using ZOTERO_API_KEY +
 #   ZOTERO_LIBRARY_ID (env or ~/.config/zotero-mcp/credentials.env).
-# - yazi + ya from GitHub release zip; cargo crates from packages.toml; ya pkg plugins.
+# - yazi + ya via bin; cargo crates from packages.toml; Yazi plugins from
+#   ~/.config/yazi/package.toml (ya pkg).
 #
 # PATH skip: distro or other installs satisfy the checker (e.g. bat but not Debian's batcat-only name).
 #
 # Idempotent: safe to re-run. Pass --upgrade to check for updates and upgrade
-# bin-managed tools, uv, cargo crates, rustup, stow (prefix install), juliaup,
-# tpm, and Cursor CLI when already installed. Neovim, yazi, and yazi plugins
-# already version-check on every run.
+# bin-managed tools (incl. Neovim, yazi), Yazi plugins, uv, cargo crates,
+# rustup, stow (prefix install), juliaup, and Cursor CLI when already installed.
 #
 # Config via env vars (override as needed):
 #   INSTALL_DIR - where to place binaries (default: ~/.local/bin, or
@@ -187,7 +187,7 @@ bootstrap). Neovim and yazi also install through bin.
 
   --upgrade, -u   Check for updates and upgrade installed tools: bin-managed
                   binaries (incl. Neovim, yazi), uv (self + replica tools),
-                  rustup, cargo crates, prefix-built stow, juliaup, tpm, and
+                  rustup, cargo crates, prefix-built stow, juliaup, and
                   Cursor CLI if present.
 
 Authentication: after gh is available (preinstalled or via bin), set GITHUB_AUTH_TOKEN (PAT, no
@@ -322,8 +322,6 @@ EOF
     install_juliaup_and_setup "$SCRIPT_DIR/julia-setup.jl"
 
     maybe_install_cursor_cli
-
-    install_tpm || log_warning "tpm installation failed; continuing"
 
     ensure_bash_profile_user_path
 

@@ -36,8 +36,6 @@ o.bind(
 o.bind("SUPER + Z", "Zotero", home .. "/dotfiles/bin/dotfiles-cmd-launch-or-focus-zotero 'uwsm-app -- zotero'")
 o.bind("SUPER + SHIFT + backslash", "Passwords", { launch = "bitwarden-desktop" })
 
-o.bind("SUPER + ALT + RETURN", "Tmux", { omarchy = "terminal-tmux" })
-
 -- monitors.lua only re-evaluates on config reload (unplug does not switch layouts).
 o.bind("SUPER + ALT + R", "Reload Hyprland", "hyprctl reload")
 o.bind("SUPER + CTRL + U", "Update Omarchy", "omarchy-launch-floating-terminal-with-presentation omarchy-update")

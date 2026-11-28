@@ -38,7 +38,7 @@ After changing Hyprland configs, always run `hyprctl reload` and `hyprctl config
 
 ## Theme sync to replicas
 
-Replicas do not clone Omarchy. `dotfiles-theme-sync-remote.sh` rsyncs the locally staged theme (`~/.local/state/omarchy/current/theme`) and applies terminal/tmux/neovim hooks.
+Replicas do not clone Omarchy. `dotfiles-theme-sync-remote.sh` rsyncs the locally staged theme (`~/.local/state/omarchy/current/theme`) and applies app hooks (btop, pi, claude, neovim, ...).
 
 - Neovim needs `~/.config/nvim/lua/plugins/theme.lua` → staged `neovim.lua`, or LazyVim stays on tokyonight. `autocmds.lua` finishes the apply (`highlight clear` + `background` + `colorscheme`) so groups like CursorLine do not survive a light→dark switch.
 - UiO hosts (ProxyJump `uio`) count as active when the `uio` jump ControlMaster is up; theme sync needs no per-target master.

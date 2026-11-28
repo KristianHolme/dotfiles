@@ -1,0 +1,27 @@
+[[plugin.deps]]
+use = "WhoSowSee/mdv-previewer"
+rev = "47fae52"
+hash = "69d35ef88c8094748a1030aab6aacd61"
+
+[[plugin.deps]]
+use = "yazi-rs/plugins:git"
+rev = "1ef5fe0"
+hash = "347cc6b190eb0c2fd60513cc7ae37412"
+
+[[plugin.deps]]
+use = "Lil-Dank/lazygit"
+rev = "e73fd74"
+hash = "6ea5f37c7f219671ec504cb8311f889d"
+
+[[plugin.deps]]
+use = "uhs-robert/recycle-bin"
+rev = "fe48a02"
+hash = "edd449b02a169bd8fee052be96a31823"
+
+[[plugin.deps]]
+use = "yazi-rs/plugins:zoom"
+rev = "1ef5fe0"
+hash = "558bbb58e3dd36d488280a8f10e7b904"
+
+[flavor]
+deps = []

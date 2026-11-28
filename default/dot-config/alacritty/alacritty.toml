@@ -20,7 +20,7 @@ bindings = [{ key = "F11", action = "ToggleFullscreen" },
 { key = "Insert", mods = "Control", action = "Copy" },
   # Send Shift+Return as CSI-u so TUIs can distinguish it from Return without treating it as Alt+Return.
   { key = "Return", mods = "Shift", chars = "\u001B[13;2u" },
-  # Legacy encoding sends Alt+Shift+Return the same as Alt+Return; send CSI-u so tmux can match M-S-Enter.
+  # Legacy encoding sends Alt+Shift+Return the same as Alt+Return; send CSI-u so apps can tell them apart.
   { key = "Return", mods = "Alt|Shift", chars = "\u001B[13;4u" }
 
 [terminal]

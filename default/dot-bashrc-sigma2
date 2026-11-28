@@ -15,7 +15,6 @@ jobmon() {
         return 2
     fi
     local jobid="${1%%.*}"
-    local session="job-${jobid}"
     local -a sr=(srun --jobid="$jobid" --overlap --pty)
 
     if ! squeue -h -j "$jobid" -o '%T' | grep -qx RUNNING; then
@@ -23,24 +22,19 @@ jobmon() {
         return 1
     fi
 
-    if [[ -n "${TMUX:-}" ]]; then
-        if scontrol show job "$jobid" | grep -Eq 'gres/gpu=[1-9]|TresPerNode=.*gpu:'; then
-            tmux split-window -h -t "$TMUX_PANE" "${sr[@]}" watch -t -n 1 --color nvidia-smi
-        fi
-        "${sr[@]}" btop --force-utf
-        return
-    fi
-
-    if tmux has-session -t "$session" 2>/dev/null; then
-        tmux attach-session -t "$session"
-        return
-    fi
-    tmux new-session -d -s "$session" "${sr[@]}" btop --force-utf
     if scontrol show job "$jobid" | grep -Eq 'gres/gpu=[1-9]|TresPerNode=.*gpu:'; then
-        tmux split-window -h -t "$session" "${sr[@]}" watch -t -n 1 --color nvidia-smi
-        tmux select-pane -t "$session":0.0
+        printf 'GPU job: run "jobgpu %s" in another pane for nvidia-smi\n' "$jobid" >&2
     fi
-    tmux attach-session -t "$session"
+    "${sr[@]}" btop --force-utf
+}
+
+# nvidia-smi for a running GPU job, refreshed every second.
+jobgpu() {
+    if [[ $# -ne 1 ]]; then
+        printf 'usage: jobgpu JOBID\n' >&2
+        return 2
+    fi
+    srun --jobid="${1%%.*}" --overlap --pty watch -t -n 1 --color nvidia-smi
 }
 
 jobstats() {

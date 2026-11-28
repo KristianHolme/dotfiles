@@ -12,10 +12,10 @@ file in `bat`.)
 ```
 dotfiles/
 ├── hosts.toml          # Host/group/mount inventory (single source of truth)
-├── packages.toml       # Package/webapp/cargo/bin/gh/yazi/omarchy-theme/omarchy-plugin/zotero lists (single source of truth)
+├── packages.toml       # Package/webapp/cargo/bin/gh/omarchy-theme/omarchy-plugin/zotero lists (single source of truth)
 ├── bin/                # Utility scripts (on PATH via dot-bashrc)
 │   ├── lib-dotfiles.sh # Shared lib: logging, ensure_cmd, symlink helper
-│   ├── lib-install.sh  # Shared lib: GitHub releases, marcosnils/bin, juliaup, tpm
+│   ├── lib-install.sh  # Shared lib: GitHub releases, marcosnils/bin, juliaup, uv
 │   ├── lib-hosts.sh    # Shared lib: hosts.toml accessors (go-yq / jq)
 │   └── lib-packages.sh # Shared lib: packages.toml accessors (go-yq / jq)
 ├── default/            # Stow package (dot-config, dot-bashrc, dot-agents, ...)
@@ -77,12 +77,6 @@ dotfiles-apply-replica.sh             # alias: dar
 
 GitHub API access: set `GITHUB_AUTH_TOKEN` (PAT, no scopes) or `gh auth login`.
 
-Replica tools include official standalone tmux builds (`tmux/tmux-builds`), avoiding
-cluster ncurses/libevent module dependencies. On Saga, after installing standalone
-tmux, run `bin/migrations/dotfiles-migrate-saga-shell-tools.sh` once to back up
-`~/.bashrc` and remove the legacy Git/tmux module loads and ncurses swap. Use system
-Git, and test from a fresh SSH login with `tmux -L clean new-session -s main`;
-existing tmux servers retain their old module environment.
 
 ### Local package management (Arch/Omarchy)
 
@@ -93,7 +87,7 @@ dotfiles-setup-packages.sh [--all]    # alias: dsp
 Gum menu of steps: remove default Omarchy webapps/packages, install from
 `packages.toml` (Arch packages, gh extensions, cargo crates, Yazi plugins,
 third-party Omarchy themes and shell plugins), Television channels, Zotero plugins,
-LaTeX templates, tpm, Tailscale, Syncthing, juliaup. Ensures go-yq is installed
+LaTeX templates, Tailscale, Syncthing, juliaup. Ensures go-yq is installed
 via yay before any step that reads `packages.toml` (safe when migrating from
 Python `yq`).
 
@@ -112,10 +106,9 @@ project-area path on the server.
 | Script | Purpose |
 | --- | --- |
 | `dotfiles-ssh-login.sh` | Open background ControlMasters (`ssh -fN`) for the 2FA hosts in `hosts.toml` `[defaults] ssh_masters` (uio jump host, saga, olivia, fox), skipping ones already up. Fain's `ssh://zadkiel`, theme sync, rsync and `rex-monitor` reuse them. `--pick` chooses the hosts in a gum menu first (`x` or tab toggle, ctrl+a toggle all). The Rex action `ssh_login` (Ctrl+Shift+L) runs it with `--pick --pause` in a floating pane on the focused session's host. |
-| `dotfiles-theme-sync-remote.sh` | Rsync the locally staged Omarchy theme (`~/.local/state/omarchy/current/theme`) to active SSH hosts (a host ControlMaster, or its ProxyJump jump host's master; rsync required on both sides, `--delete` so stale files like `light.mode` are removed). Applies replica hooks: btop, tmux (status + pane OSC), terminals, gum env, pi, claude, helix, opencode, neovim (`~/.config/nvim/lua/plugins/theme.lua` → staged `neovim.lua`). Hosts that share a group push theme files once. No Omarchy clone on the remote. Also run from the `theme-set.d/remote-theme-sync` hook (background, log: `~/.cache/dotfiles/remote-theme-sync.log`). |
+| `dotfiles-theme-sync-remote.sh` | Rsync the locally staged Omarchy theme (`~/.local/state/omarchy/current/theme`) to active SSH hosts (a host ControlMaster, or its ProxyJump jump host's master; rsync required on both sides, `--delete` so stale files like `light.mode` are removed). Applies replica hooks: btop, gum env, pi, claude, helix, opencode, neovim (`~/.config/nvim/lua/plugins/theme.lua` → staged `neovim.lua`). Hosts that share a group push theme files once. No Omarchy clone on the remote. Also run from the `theme-set.d/remote-theme-sync` hook (background, log: `~/.cache/dotfiles/remote-theme-sync.log`). |
 | `dotfiles-rsync-ssh.sh` (`drs`) | With no arguments, choose Sync root or Free. Sync root: directories under `sync_root`. Pull (default): remote → `~/Code`. Push: `drs --push host`. Remote copy: `drs --remote source target path`. Arguments skip the menu and run sync root. Examples: `drs`, `drs fox DRL_Sphere`, `drs ml3`, `drs --push nam-shub-01`, `drs --remote fox ml3 DRL_Sphere/data`. Free: any files and directories into one chosen folder. |
 | `dotfiles-mounts.sh` | SSHFS mount manager (TUI and CLI). Plain user `sshfs` mounts of the filesystems in `hosts.toml`; sudo only to prepare `/mnt` mountpoints. `-l` lists status, `-e`/`-d` enable/disable. |
-| `dotfiles-server-monitor.sh` | tmux session with one `btop` window per selected host; group members preselected. |
 | `dotfiles-setup-ssh.sh` | ssh-copy-id your ed25519 key to one node per mountable filesystem. |
 | `dotfiles-setup-git-signing.sh` | Global SSH commit signing + optional GitHub signing key upload. |
 
@@ -152,9 +145,6 @@ project-area path on the server.
 - Tree-sitter CLI is installed via cargo (`tree-sitter-cli` in `packages.toml`).
   On old-glibc servers where that build fails, install manually:
   `cargo install tree-sitter-cli --no-default-features`
-- Local tmux status colors still come from `themed/tmux.conf.tpl` + the
-  `theme-set.d/tmux` hook. Quattro's `omarchy-theme-set-tmux` paints pane/window
-  colors; keep the workaround for the status bar. Remote fan-out rsyncs the
-  staged theme and reapplies terminal/tmux hooks via
+- Remote theme fan-out rsyncs the staged theme and reapplies app hooks via
   `dotfiles-theme-sync-remote.sh` / `hooks/theme-set.d/remote-theme-sync`.
   Replicas do not clone Omarchy.

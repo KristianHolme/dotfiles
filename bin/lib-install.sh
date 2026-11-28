@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # Installation/bootstrap helpers for dotfiles setup scripts:
-# GitHub API + release downloads, marcosnils/bin, juliaup, uv, omarchy, tpm,
+# GitHub API + release downloads, marcosnils/bin, juliaup, uv, omarchy,
 # bashrc bootstrap. Sourced only by the setup/apply scripts that install
 # things; everyday utilities only need lib-dotfiles.sh.
 #   source "$(dirname "${BASH_SOURCE[0]}")/lib-install.sh"
@@ -415,35 +415,6 @@ install_via_curl() {
     fi
 }
 
-# Install tmux plugin manager (tpm) into ~/.config/tmux/plugins/tpm (idempotent).
-install_tpm() {
-    local tpm_dir="$HOME/.config/tmux/plugins/tpm"
-
-    if [[ -d "$tpm_dir/.git" ]]; then
-        if dotfiles_setup_upgrade_enabled; then
-            log_info "Updating tmux plugin manager (tpm)"
-            git -C "$tpm_dir" pull --ff-only || log_warning "tpm update failed; continuing"
-        else
-            log_info "tmux plugin manager (tpm) already installed; skipping"
-        fi
-        return 0
-    fi
-    if [[ -d "$tpm_dir" ]]; then
-        log_info "tmux plugin manager (tpm) already installed; skipping"
-        return 0
-    fi
-
-    log_info "Installing tmux plugin manager (tpm)..."
-    mkdir -p "$(dirname "$tpm_dir")"
-
-    if git clone https://github.com/tmux-plugins/tpm "$tpm_dir" >/dev/null 2>&1; then
-        log_success "Installed tmux plugin manager -> $tpm_dir"
-    else
-        log_error "Failed to clone tmux plugin manager"
-        return 1
-    fi
-}
-
 cargo_prepend_path() {
     local cargo_bin="${CARGO_HOME:-$HOME/.cargo}/bin"
     case ":${PATH:-}:" in
@@ -761,6 +732,12 @@ configure_zotero_mcp() {
         fi
         ;;
     web)
+        # No new credentials given: keep an existing Web API setup.
+        if [[ -z "${ZOTERO_API_KEY:-}" && ! -f "${ZOTERO_CREDENTIALS_FILE:-$HOME/.config/zotero-mcp/credentials.env}" ]] &&
+            jq -e '.client_env.ZOTERO_API_KEY // empty' "$HOME/.config/zotero-mcp/config.json" >/dev/null 2>&1; then
+            log_info "zotero-mcp already configured for the Web API; keeping it"
+            return 0
+        fi
         if ! load_zotero_web_credentials; then
             return 1
         fi
@@ -812,51 +789,22 @@ setup_zotero_mcp_cli() {
     esac
 }
 
+# Install the plugins pinned in ~/.config/yazi/package.toml (tracked in the
+# repo); --upgrade moves them to their latest revisions.
 setup_yazi_plugins() {
     if ! command -v mdv >/dev/null 2>&1; then
         log_warning "mdv not on PATH (install cargo crates first); mdv-previewer will not work"
     fi
-
     if ! ya --version >/dev/null 2>&1; then
         log_warning "ya not working on PATH (install yazi first); skipping Yazi plugins"
         return 0
     fi
-
-    local -a plugins=()
-    mapfile -t plugins < <(packages_list .yazi.install) || return 1
-
-    if [[ ${#plugins[@]} -eq 0 ]]; then
-        log_info "No Yazi plugins listed in $(packages_toml_path); skipping"
-        return 0
-    fi
-
-    local installed_list plugin plugin_short
-    local -a to_add=() to_upgrade=()
-    installed_list=$(ya pkg list 2>/dev/null || true)
-
-    for plugin in "${plugins[@]}"; do
-        plugin_short="${plugin##*:}"
-        plugin_short="${plugin_short##*/}"
-        if grep -qF "$plugin" <<<"$installed_list" ||
-            [[ -d "$HOME/.config/yazi/plugins/${plugin_short}.yazi" ]]; then
-            to_upgrade+=("$plugin")
-        else
-            to_add+=("$plugin")
-        fi
-    done
-
-    if [[ ${#to_add[@]} -gt 0 ]]; then
-        log_info "Installing Yazi plugins: ${to_add[*]}"
-        ya pkg add "${to_add[@]}" || log_warning "Some Yazi plugin installs failed (non-critical)"
-    fi
-
-    if [[ ${#to_upgrade[@]} -gt 0 ]]; then
-        log_info "Upgrading Yazi plugins: ${to_upgrade[*]}"
-        local -a ya_upgrade=(ya pkg upgrade)
-        if dotfiles_setup_upgrade_enabled; then
-            ya_upgrade+=(--discard)
-        fi
-        "${ya_upgrade[@]}" "${to_upgrade[@]}" || log_warning "Some Yazi plugin upgrades failed (non-critical)"
+    if dotfiles_setup_upgrade_enabled; then
+        log_info "Upgrading Yazi plugins"
+        ya pkg upgrade || log_warning "Yazi plugin upgrade failed (non-critical)"
+    else
+        log_info "Installing Yazi plugins from package.toml"
+        ya pkg install || log_warning "Yazi plugin install failed (non-critical)"
     fi
 }
 

@@ -217,7 +217,6 @@ SETUP_STEPS=(
     'Zotero setup:step_setup_zotero'
     'Setup zotero-cli:step_setup_zotero_cli'
     'LaTeX templates:step_latex_templates'
-    'Setup tmux TPM:step_setup_tmux_tpm'
     'Setup Tailscale:step_setup_tailscale'
     'Setup Syncthing:step_setup_syncthing'
     'Setup Julia (juliaup):step_setup_julia'
@@ -330,10 +329,6 @@ step_latex_templates() {
         "$HOME/texmf/tex/latex/beamer/uiobeamer" \
         "$HOME/texmf/tex/latex/beamer/uiobeamer/beamerthemeUiO.sty"
     refresh_latex_database
-}
-
-step_setup_tmux_tpm() {
-    install_tpm
 }
 
 step_setup_tailscale() {

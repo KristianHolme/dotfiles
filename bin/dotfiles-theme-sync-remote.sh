@@ -20,7 +20,7 @@ usage() {
 Usage: $0 [--host ALIAS]
 
 Rsync the local staged Omarchy theme (~/.local/state/omarchy/current/theme)
-to active SSH hosts from hosts.toml (or one host), then apply terminal/tmux
+to active SSH hosts from hosts.toml (or one host), then apply app
 hooks on the remote. Requires rsync on both sides; --delete removes stale
 theme files (e.g. light.mode). No Omarchy install is required on the replica.
 
@@ -28,8 +28,8 @@ theme files (e.g. light.mode). No Omarchy install is required on the replica.
 
 Active = host ControlMaster up, or its jump host's (ProxyJump) master up.
 Never opens a new 2FA session.
-Skips backgrounds/preview.png. Applies btop, tmux (status + pane OSC),
-terminals, gum env, pi, claude, helix, opencode, and neovim when present.
+Skips backgrounds/preview.png. Applies btop, gum env, pi, claude, helix,
+opencode, and neovim when present.
 EOF
 }
 

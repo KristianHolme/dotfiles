@@ -34,9 +34,6 @@
 #   [gh]
 #   extensions = ["owner/repo", ...]
 #
-#   [yazi]
-#   install = ["owner/repo", "owner/repo:subdir", ...]
-#
 #   [omarchy.themes]
 #   install = ["https://github.com/owner/omarchy-name-theme", "https://github.com/owner/repo#branch", ...]
 #
