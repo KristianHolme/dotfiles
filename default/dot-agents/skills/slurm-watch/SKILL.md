@@ -61,15 +61,24 @@ passes all three:
 2. Its log shows the environment loaded with no error.
 3. Its log shows the first progress line.
 
-**After a good start:** arm one recurring check every 30 minutes before you
-reply, and tell the user what runs and when it stops. In Claude Code use
-`CronCreate` (fetch with ToolSearch) at an off-minute such as `7,37 * * * *`,
-with the short prompt `slurm-watch check <state file>`: the file, not the
-prompt, holds what to check and what to do when done. Elsewhere use the
-harness's scheduler; with none, say that monitoring ends with the session.
-Do not poll a cluster more often than every 30 s. When the project has a
-daemon that writes a status file (`AGENTS.md` names it), read that file at
-each check instead of querying every cluster.
+**After a good start:** set up the wake-up before you reply, and tell the
+user what runs and when it stops. Each check runs in the full session
+context, so wake only on events:
+
+- **Event waiter** (the project's `AGENTS.md` names one, e.g.
+  `wait_run_event.sh`): start it with `run_in_background`, act on what it
+  prints, then start it again. Arm one fallback `CronCreate` every 4 h
+  (off-minute, such as `7 */4 * * *`) in case the waiter or the status
+  daemon stops.
+- **No event waiter:** arm one `CronCreate` every 30 minutes at an
+  off-minute such as `7,37 * * * *`. When the project has a daemon that
+  writes a status file, read that file instead of querying every cluster.
+
+Use the short cron prompt `slurm-watch check <state file>`: the file, not the
+prompt, holds what to check and what to do when done. Fetch `CronCreate` with
+ToolSearch. Elsewhere use the harness's scheduler; with none, say that
+monitoring ends with the session. Do not poll a cluster more often than
+every 30 s.
 
 At each check:
 

@@ -18,8 +18,7 @@ Use `julia` when the process itself is the thing under test or control:
 
 - precompile, `Pkg.instantiate`/`add`/`update`/`test`, or any call that must
   start from a clean process and clean depot state
-- per-process settings: env vars such as `CUDA_VISIBLE_DEVICES`, `--threads`,
-  `--check-bounds`, `--sysimage`
+- per-process settings: `--threads`, `--check-bounds`, `--sysimage`
 - jobs launched through `sbatch` or `nohup` on a host without a working daemon
 - `juliaclient` fails: exit 132, "daemon not running", or a connection error
 
@@ -33,6 +32,17 @@ If that fails, run `julia` for the rest of the task. The daemon runs per host
 (`systemctl --user is-active julia-daemon`); `systemctl --user start
 julia-daemon` starts it. An exit 132 means the executables use CPU instructions
 this host lacks; see [references/install.md](references/install.md).
+
+## GPU (CUDA projects)
+
+The worker sees every GPU on the host. Start every call with `device!`:
+
+```sh
+juliaclient --project=. --session=<task> -e 'using CUDA; device!(3); include("script.jl")'
+```
+
+A warm worker skips the cold CUDA load (~50 s for DRL_Sphere). Call it on the
+GPU host: the daemon runs on the host where you call `juliaclient`.
 
 ## Sessions (only when state must persist across calls)
 
