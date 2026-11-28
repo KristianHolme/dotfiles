@@ -220,7 +220,7 @@ configure_git_lfs_hooks() {
 
 replica_install_tools_with_bin() {
     local -a pairs=()
-    mapfile -t pairs < <(bin_replica_install_list) || return 1
+    mapfile -t pairs < <(packages_list .bin.replica.install) || return 1
 
     local pair spec cmd
     for pair in "${pairs[@]}"; do
@@ -361,7 +361,7 @@ EOF
     ensure_marcos_bin_config_default_path || exit 1
 
     local -a prereqs=()
-    mapfile -t prereqs < <(bin_replica_prereq_list) || exit 1
+    mapfile -t prereqs < <(packages_list .bin.replica.prereq) || exit 1
 
     local pair spec cmd
     for pair in "${prereqs[@]}"; do

@@ -20,6 +20,16 @@ source "$_LIB_INSTALL_DIR/lib-packages.sh"
 source "$_LIB_INSTALL_DIR/lib-hosts.sh"
 
 # True when a setup script requested a full upgrade pass (--upgrade).
+# True when CMD is installed: in $INSTALL_DIR under an install root (where
+# PATH may still find a cluster copy), otherwise anywhere on PATH.
+tool_present() {
+    if [[ -n "${DOTFILES_INSTALL_ROOT:-}" ]]; then
+        [[ -x "$INSTALL_DIR/$1" ]]
+    else
+        command -v "$1" >/dev/null 2>&1
+    fi
+}
+
 dotfiles_setup_upgrade_enabled() {
     [[ "${DOTFILES_SETUP_UPGRADE:-0}" == "1" ]]
 }
@@ -128,33 +138,13 @@ export_github_token_from_gh_if_needed() {
 }
 
 check_github_rate_limit() {
-    local remaining reset now wait mins hours
-    export_github_token_from_gh_if_needed
-
-    if [[ -n "${GITHUB_AUTH_TOKEN:-}" ]]; then
-        if ! command -v jq >/dev/null 2>&1; then
-            log_warning "jq not found; skipping GitHub rate limit check (token auth)"
-            return 0
-        fi
-        local rate_json=""
-        rate_json=$(
-            curl -fsSL --max-time "${CURL_TIMEOUT:-30}" \
-                -H "Accept: application/vnd.github+json" \
-                -H "Authorization: Bearer $GITHUB_AUTH_TOKEN" \
-                https://api.github.com/rate_limit
-        ) || {
-            log_warning "Could not read GitHub rate limit (token auth)"
-            return 0
-        }
-        remaining=$(jq -r '.resources.core.remaining' <<<"$rate_json") || remaining=""
-        reset=$(jq -r '.resources.core.reset' <<<"$rate_json") || reset=""
-    elif gh_is_authed; then
-        remaining=$(gh api /rate_limit --jq '.resources.core.remaining' 2>/dev/null || true)
-        reset=$(gh api /rate_limit --jq '.resources.core.reset' 2>/dev/null || true)
-    else
-        log_warning "No GitHub token or authenticated gh; skipping rate limit check"
+    local rate_json remaining reset now wait mins hours
+    rate_json=$(github_api rate_limit) || {
+        log_warning "Could not read GitHub rate limit"
         return 0
-    fi
+    }
+    remaining=$(jq -r '.resources.core.remaining // empty' <<<"$rate_json")
+    reset=$(jq -r '.resources.core.reset // empty' <<<"$rate_json")
 
     if [[ -z "${remaining:-}" || -z "${reset:-}" ]]; then
         log_warning "Could not read GitHub rate limit info"
@@ -549,7 +539,7 @@ cargo_install_crate() {
 setup_cargo_crates() {
     local -a entries=()
 
-    mapfile -t entries < <(cargo_install_list) || return 1
+    mapfile -t entries < <(packages_list .cargo.install) || return 1
 
     if [[ ${#entries[@]} -eq 0 ]]; then
         log_info "No crates listed in $(packages_toml_path); skipping"
@@ -583,7 +573,7 @@ setup_cargo_crates() {
             log_info "$cmd already installed via cargo; skipping $crate"
             continue
         fi
-        if [[ -z "${DOTFILES_INSTALL_ROOT:-}" ]] && command -v "$cmd" >/dev/null 2>&1; then
+        if [[ -z "${DOTFILES_INSTALL_ROOT:-}" ]] && tool_present "$cmd"; then
             log_info "$cmd already on PATH; skipping cargo install $crate"
             continue
         fi
@@ -604,17 +594,11 @@ setup_cargo_crates() {
 # Bootstrap uv via the official standalone installer (replica servers, no sudo).
 ensure_uv() {
     local uv_bin="${UV_INSTALL_DIR:-${INSTALL_DIR:-$HOME/.local/bin}}/uv"
-    if [[ -x "$uv_bin" ]]; then
+    [[ -x "$uv_bin" ]] || uv_bin=uv
+    if [[ "$uv_bin" != uv ]] || tool_present uv; then
         if dotfiles_setup_upgrade_enabled; then
             log_info "Checking uv for updates"
             "$uv_bin" self update || log_warning "uv self update failed; continuing"
-        fi
-        return 0
-    fi
-    if [[ -z "${DOTFILES_INSTALL_ROOT:-}" ]] && command -v uv >/dev/null 2>&1; then
-        if dotfiles_setup_upgrade_enabled; then
-            log_info "Checking uv for updates"
-            uv self update || log_warning "uv self update failed; continuing"
         fi
         return 0
     fi
@@ -654,21 +638,9 @@ ensure_uv_python() {
     UV_TOOL_PYTHON_ARGS=(--python "$pin")
 }
 
-# True when a uv-tool CLI is present and works (recycle-bin checks trash-list --version).
+# True when a uv-tool CLI is installed and runs.
 uv_tool_cmd_available() {
-    local cmd="$1"
-    command -v "$cmd" >/dev/null 2>&1 || return 1
-    case "$cmd" in
-    trash-list | trash-put | trash-empty | trash-restore | trash-rm)
-        "$cmd" --version >/dev/null 2>&1
-        ;;
-    zotero-cli | zotero-mcp | zotero-mcp-server)
-        "$cmd" --help >/dev/null 2>&1
-        ;;
-    *)
-        return 0
-        ;;
-    esac
+    tool_present "$1" && "$1" --help >/dev/null 2>&1
 }
 
 # Install Python CLI tools via uv tool (entries: package or package[extras]:command).
@@ -704,22 +676,12 @@ setup_uv_tools() {
         pkg_base="${pkg%%\[*}"
 
         marcos_bin_prepend_path
-        if [[ -n "${DOTFILES_INSTALL_ROOT:-}" ]]; then
-            if [[ -x "$tool_bin_dir/$cmd" ]] && uv_tool_cmd_available "$cmd"; then
-                if dotfiles_setup_upgrade_enabled && uv tool list 2>/dev/null | grep -qE "^${pkg_base}( |$)"; then
-                    log_info "Checking $pkg_base for uv tool updates"
-                    uv tool upgrade "${UV_TOOL_PYTHON_ARGS[@]}" "$pkg_base" || log_warning "uv tool upgrade $pkg_base failed; continuing"
-                else
-                    log_info "$cmd already at $tool_bin_dir; skipping uv tool install $pkg"
-                fi
-                continue
-            fi
-        elif uv_tool_cmd_available "$cmd"; then
+        if uv_tool_cmd_available "$cmd"; then
             if dotfiles_setup_upgrade_enabled && uv tool list 2>/dev/null | grep -qE "^${pkg_base}( |$)"; then
                 log_info "Checking $pkg_base for uv tool updates"
                 uv tool upgrade "${UV_TOOL_PYTHON_ARGS[@]}" "$pkg_base" || log_warning "uv tool upgrade $pkg_base failed; continuing"
             else
-                log_info "$cmd already on PATH; skipping uv tool install $pkg"
+                log_info "$cmd already installed; skipping uv tool install $pkg"
             fi
             continue
         fi
@@ -741,14 +703,14 @@ setup_uv_tools() {
 # Install Python CLI tools from packages.toml [uv.replica].install.
 setup_uv_replica_tools() {
     local -a entries=()
-    mapfile -t entries < <(uv_replica_install_list) || return 1
+    mapfile -t entries < <(packages_list .uv.replica.install) || return 1
     setup_uv_tools "${entries[@]}"
 }
 
 # Install Python CLI tools from packages.toml [uv].install (desktop).
 setup_uv_desktop_tools() {
     local -a entries=()
-    mapfile -t entries < <(uv_install_list) || return 1
+    mapfile -t entries < <(packages_list .uv.install) || return 1
     setup_uv_tools "${entries[@]}"
 }
 
@@ -839,7 +801,7 @@ setup_zotero_mcp_cli() {
         ;;
     web)
         local -a entries=()
-        mapfile -t entries < <(uv_replica_zotero_list) || return 1
+        mapfile -t entries < <(packages_list .uv.replica.zotero) || return 1
         setup_uv_tools "${entries[@]}" || return 1
         configure_zotero_mcp web || true
         ;;
@@ -980,7 +942,7 @@ setup_yazi_plugins() {
     fi
 
     local -a plugins=()
-    mapfile -t plugins < <(yazi_plugins_list) || return 1
+    mapfile -t plugins < <(packages_list .yazi.install) || return 1
 
     if [[ ${#plugins[@]} -eq 0 ]]; then
         log_info "No Yazi plugins listed in $(packages_toml_path); skipping"
@@ -1100,7 +1062,7 @@ omarchy_theme_install_or_update() {
 setup_omarchy_themes() {
     local themes_dir="${OMARCHY_THEMES_DIR:-$HOME/.config/omarchy/themes}"
     local -a entries=()
-    mapfile -t entries < <(omarchy_themes_install_list) || return 1
+    mapfile -t entries < <(packages_list .omarchy.themes.install) || return 1
 
     if [[ ${#entries[@]} -eq 0 ]]; then
         log_info "No Omarchy themes listed in $(packages_toml_path); skipping"
@@ -1185,7 +1147,7 @@ omarchy_plugin_already_installed() {
 setup_omarchy_plugins() {
     local plugins_dir="${OMARCHY_PLUGINS_DIR:-$HOME/.config/omarchy/plugins}"
     local -a entries=()
-    mapfile -t entries < <(omarchy_plugins_install_list) || return 1
+    mapfile -t entries < <(packages_list .omarchy.plugins.install) || return 1
 
     if [[ ${#entries[@]} -eq 0 ]]; then
         log_info "No Omarchy plugins listed in $(packages_toml_path); skipping"
@@ -1311,8 +1273,8 @@ ensure_marcos_bin_config_default_path() {
 # Call after ensure_marcos_bin_config_default_path. Uses public GitHub API for the release
 # curl (optional GITHUB_AUTH_TOKEN improves rate limits); self-install needs no prior gh.
 install_marcos_bin_bootstrap() {
-    local arch="" api_url="https://api.github.com/repos/marcosnils/bin/releases/latest"
-    local asset_url="" tmpdir="" bootstrap_bin="" hdr=()
+    local arch=""
+    local asset_url="" tmpdir="" bootstrap_bin=""
     local install_base="${INSTALL_DIR:-$HOME/.local/bin}"
 
     if [[ -x "$install_base/bin" ]]; then
@@ -1329,15 +1291,8 @@ install_marcos_bin_bootstrap() {
         ;;
     esac
 
-    [[ -n "${GITHUB_AUTH_TOKEN:-}" ]] && hdr=(-H "Authorization: Bearer $GITHUB_AUTH_TOKEN")
-
     log_info "Bootstrapping marcosnils/bin ($arch): temp download, then bin install github.com/marcosnils/bin -> $install_base"
-    asset_url=$(
-        curl -fsSL "${hdr[@]}" --max-time "${CURL_TIMEOUT:-30}" "$api_url" |
-            grep -o '"browser_download_url"[[:space:]]*:[[:space:]]*"https://github.com/marcosnils/bin/releases/download/[^"]*bin_[^"]*_'$arch'"' |
-            head -n1 |
-            sed 's/.*"\(https[^"]*\)"/\1/'
-    ) || true
+    asset_url=$(find_asset_url marcosnils/bin "/bin_[^/]*_${arch}\$") || true
 
     if [[ -z "$asset_url" ]]; then
         log_error "Could not resolve bin release asset for $arch"
@@ -1560,83 +1515,32 @@ marcos_bin_update_managed() {
 # GitHub Release Helpers
 #######################################
 
+# GET https://api.github.com/$1 (e.g. repos/owner/repo/releases/latest).
+# Authenticates with GITHUB_AUTH_TOKEN (taken from gh when possible).
 github_api() {
-    # $1: path like repos/owner/repo/releases/latest
-    # Uses GITHUB_AUTH_TOKEN (curl) when set; otherwise authenticated gh.
-    local path="$1"
-    local url="https://api.github.com/$path"
-
+    local path="$1" hdr=()
     export_github_token_from_gh_if_needed
-
-    if [[ -n "${GITHUB_AUTH_TOKEN:-}" ]]; then
-        sleep 0.2
-        [[ "${DEBUG:-}" == "1" ]] && log_info "DEBUG: GitHub API GET $url (token)"
-        curl -fsSL --max-time "${CURL_TIMEOUT:-30}" \
-            -H "Accept: application/vnd.github+json" \
-            -H "Authorization: Bearer $GITHUB_AUTH_TOKEN" \
-            -H "X-GitHub-Api-Version: 2022-11-28" \
-            "$url" || {
-            log_error "GitHub API request failed for $path"
-            check_github_rate_limit || true
-            return 1
-        }
-        return 0
-    fi
-
-    if ! command -v gh >/dev/null 2>&1; then
-        log_error "gh not installed and GITHUB_AUTH_TOKEN not set; cannot access GitHub API"
-        return 1
-    fi
-
-    if ! gh_is_authed; then
-        log_error "gh is not authenticated and GITHUB_AUTH_TOKEN not set; cannot access GitHub API"
-        return 1
-    fi
-
-    sleep 0.2
-
-    [[ "${DEBUG:-}" == "1" ]] && log_info "DEBUG: gh api $path"
-    gh api -H "Accept: application/vnd.github+json" "$path" 2>/dev/null || {
-        log_error "gh api failed for $path"
-        check_github_rate_limit || true
-        return 1
-    }
+    [[ -n "${GITHUB_AUTH_TOKEN:-}" ]] && hdr=(-H "Authorization: Bearer $GITHUB_AUTH_TOKEN")
+    curl -fsSL --max-time "${CURL_TIMEOUT:-30}" \
+        -H "Accept: application/vnd.github+json" \
+        -H "X-GitHub-Api-Version: 2022-11-28" \
+        "${hdr[@]}" "https://api.github.com/$path"
 }
 
+# Print the latest release tag of owner/repo (e.g. v0.23.0).
 get_latest_tag() {
-    # $1: owner/repo
-    # outputs tag (e.g. v0.23.0)
-    local api_response tag
-    api_response=$(github_api "repos/$1/releases/latest") || {
-        [[ "${DEBUG:-}" == "1" ]] && log_error "DEBUG: github_api failed for $1"
-        return 1
-    }
-    tag=$(echo "$api_response" | grep -o '"tag_name"[[:space:]]*:[[:space:]]*"[^"]*"' | sed 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/')
-    if [[ -z "$tag" ]]; then
-        [[ "${DEBUG:-}" == "1" ]] && log_error "DEBUG: Could not extract tag from response for $1"
-        return 1
-    fi
-    echo "$tag"
+    local tag
+    tag=$(github_api "repos/$1/releases/latest" | jq -r '.tag_name // empty') || return 1
+    [[ -n "$tag" ]] && echo "$tag"
 }
 
+# Print the first download URL of owner/repo's latest release whose asset name
+# matches the extended regex $2.
 find_asset_url() {
-    # $1: owner/repo
-    # $2: regex to match asset name (extended regex)
-    # outputs browser_download_url
-    local or="$1" re="$2" api_response url
-    api_response=$(github_api "repos/$or/releases/latest") || {
-        [[ "${DEBUG:-}" == "1" ]] && log_error "DEBUG: github_api failed for $or"
-        return 1
-    }
-    url=$(echo "$api_response" |
-        awk -v RS=',' '1' |
-        sed -n 's/\s*"browser_download_url"\s*:\s*"\([^"]*\)".*/\1/p' |
-        grep -E "$re" | head -n1)
-    if [[ -z "$url" ]]; then
-        [[ "${DEBUG:-}" == "1" ]] && log_warning "DEBUG: No asset found matching pattern: $re"
-        return 1
-    fi
-    echo "$url"
+    local url
+    url=$(github_api "repos/$1/releases/latest" |
+        jq -r --arg re "$2" '[.assets[]?.browser_download_url | select(test($re))][0] // empty') || return 1
+    [[ -n "$url" ]] && echo "$url"
 }
 
 first_version_from_output() {

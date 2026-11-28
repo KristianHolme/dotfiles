@@ -34,13 +34,14 @@ tree-folded into a single symlink (which would let app-managed files like Yazi
 ### Local machines
 
 ```bash
-dotfiles-apply-config.sh [PROFILE]    # alias: dac
+dotfiles-apply-config.sh              # alias: dac
 ```
 
 Stows `default/` into `~`. Conflicts are resolved interactively with `gum`
-(adopt into the repo, or abort). It copies agent skills into `~/.codex/skills`,
-links skills/commands into `~/.cursor` and `~/.config/opencode`, writes the
-global agent instructions (below), and reloads Hyprland.
+(adopt into the repo, or abort). It links agent skills into Claude Code,
+Antigravity and `~/.cursor/skills`, copies them into `~/.codex/skills`, writes
+the global agent instructions (below), and reloads Hyprland. `dar` does the
+same agent steps on servers.
 
 ### Global agent instructions
 

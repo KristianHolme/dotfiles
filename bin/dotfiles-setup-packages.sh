@@ -198,7 +198,7 @@ setup_github_cli_extensions() {
             log_info "Installing gh extension: $ext"
             gh extension install "$ext" || log_warning "Failed to install gh extension: $ext (non-critical)"
         fi
-    done < <(gh_extensions_list)
+    done < <(packages_list .gh.extensions)
 }
 
 # https://github.com/marcosnils/bin — bootstrap via AUR bin-bin, self-install, then drop the package.
@@ -264,7 +264,7 @@ install_packages_from_gum() {
     local -a pkg_lines=()
     local selected
 
-    mapfile -t pkg_lines < <(packages_install_list)
+    mapfile -t pkg_lines < <(packages_list .packages.install)
     if [[ ${#pkg_lines[@]} -eq 0 ]]; then
         log_warning "No packages listed in $(packages_toml_path); skipping installs."
         return 0
@@ -294,7 +294,7 @@ step_remove_webapps() {
     local name
     while IFS= read -r name; do
         remove_webapp "$name"
-    done < <(webapps_remove_list)
+    done < <(packages_list .webapps.remove)
 }
 
 step_remove_packages() {
@@ -305,7 +305,7 @@ step_remove_packages() {
             continue
         fi
         remove_pkg "$pkg"
-    done < <(packages_remove_list)
+    done < <(packages_list .packages.remove)
 }
 
 step_install_node() {
@@ -318,7 +318,7 @@ step_install_node() {
 step_install_packages() {
     if [[ "${DOTFILES_SETUP_UNATTENDED:-0}" == "1" ]]; then
         local -a pkgs=()
-        mapfile -t pkgs < <(packages_install_list)
+        mapfile -t pkgs < <(packages_list .packages.install)
         install_pkgs "${pkgs[@]}"
     else
         install_packages_from_gum || return 1

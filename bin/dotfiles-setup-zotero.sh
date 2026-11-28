@@ -65,7 +65,7 @@ download_plugin() {
 
     log_info "Fetching latest $PLUGIN_DISPLAY_NAME release information..."
     local xpi_url
-    xpi_url=$(find_asset_url "$PLUGIN_GITHUB_REPO" '\.xpi$')
+    xpi_url=$(find_asset_url "$PLUGIN_GITHUB_REPO" '\.xpi$' || true)
 
     if [[ -z "$xpi_url" ]]; then
         log_error "Failed to find XPI download URL for $PLUGIN_DISPLAY_NAME"

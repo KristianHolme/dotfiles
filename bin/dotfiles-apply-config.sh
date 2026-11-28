@@ -82,29 +82,13 @@ unapply_configs() {
 	local packages_dir
 	packages_dir="$(realpath "$SCRIPT_DIR/..")"
 
-	log_info "Unstowing default package..."
-	stow -d "$packages_dir" -t "$TARGET_HOME" --dotfiles "${stow_flags[@]}" default 2>/dev/null || true
+	# Unlink while ~/.agents still resolves, before it is unstowed.
 	if ! stow_flags_include -n "${stow_flags[@]}"; then
 		unlink_agent_configs
 	fi
+	log_info "Unstowing default package..."
+	stow -d "$packages_dir" -t "$TARGET_HOME" --dotfiles "${stow_flags[@]}" default 2>/dev/null || true
 	log_success "Configuration unlinking completed"
-}
-
-# Link agent skills to Claude Code and Cursor, and copy skills to Codex.
-link_agent_configs() {
-	local agents_dir="$HOME/.agents"
-
-	if [[ ! -d "$agents_dir" ]]; then
-		log_info "~/.agents not found, skipping agent config linking"
-		return 0
-	fi
-
-	log_info "Linking agent skills to Claude Code, Antigravity and Cursor..."
-	link_agent_skills
-	copy_directory_contents "$agents_dir/skills" "$HOME/.codex/skills" "Codex skills"
-	create_symlink_with_backup "$agents_dir/skills" "$HOME/.cursor/skills" "Cursor skills"
-	install_agent_instructions
-	install_agent_hooks
 }
 
 ensure_hyprland_instance() {
@@ -275,7 +259,7 @@ main() {
 		return 0
 	fi
 
-	link_agent_configs
+	install_agent_configs
 	reload_hyprland
 	log_success "All tweaks applied successfully!"
 }

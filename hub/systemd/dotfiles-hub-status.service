@@ -1,9 +1,0 @@
-[Unit]
-Description=Record which hub SSH ControlMasters are up
-# Home is shared NFS; only the hub (zadkiel) runs this.
-ConditionHost=zadkiel*
-
-[Service]
-Type=oneshot
-ExecStart=%h/dotfiles/bin/dotfiles-hub-status.sh --write
-SuccessExitStatus=1

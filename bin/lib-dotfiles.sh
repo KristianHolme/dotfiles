@@ -385,13 +385,27 @@ update(os.path.join(home, ".gemini", "config", "hooks.json"), antigravity)
 PY
 }
 
-# Remove agent symlinks created by link_agent_configs when they point into ~/.agents.
+# Link ~/.agents skills into each harness, copy them to Codex, and write the
+# generated instructions and hooks.
+install_agent_configs() {
+    local agents_dir="$HOME/.agents"
+    if [[ ! -d "$agents_dir" ]]; then
+        log_info "~/.agents not found, skipping agent configs"
+        return 0
+    fi
+    log_info "Linking agent skills to Claude Code, Antigravity and Cursor..."
+    link_agent_skills
+    copy_directory_contents "$agents_dir/skills" "$HOME/.codex/skills" "Codex skills"
+    create_symlink_with_backup "$agents_dir/skills" "$HOME/.cursor/skills" "Cursor skills"
+    install_agent_instructions
+    install_agent_hooks
+}
+
+# Remove agent symlinks created by install_agent_configs when they point into ~/.agents.
 unlink_agent_configs() {
     local agents_dir="$HOME/.agents" target resolved agents_real dir
     local -a targets=(
         "$HOME/.cursor/skills"
-        "$HOME/.cursor/commands"
-        "$HOME/.config/opencode/commands"
     )
     while IFS= read -r dir; do
         for target in "$dir"/*; do

@@ -12,7 +12,7 @@ set -Eeuo pipefail
 # - Creates symlink for Julia config ($JULIA_DEPOT_PATH/config or ~/.julia/config)
 # - Adds source line to server's ~/.bashrc for our dot-bashrc (idempotent)
 #
-# Theme files are not cloned here; dst / theme-set syncs the locally rendered
+# Theme files are not cloned here; theme-set on the desktop syncs the rendered
 # Omarchy theme via rsync (see dotfiles-theme-sync-remote.sh).
 #
 # Config via env vars:
@@ -99,38 +99,6 @@ stow_replica_package() {
 	return 1
 }
 
-run_stow_passthrough() {
-	local -a stow_flags=("$@")
-
-	ensure_cmd stow
-
-	if stow_flags_include -D "${stow_flags[@]}"; then
-		stow_replica_package dot-config "$HOME/.config" "${stow_flags[@]}"
-		stow_replica_package dot-agents "$HOME/.agents" "${stow_flags[@]}"
-		stow_replica_package dot-pi "$HOME/.pi" "${stow_flags[@]}"
-		return 0
-	fi
-
-	stow_replica_package dot-config "$HOME/.config" "${stow_flags[@]}" || {
-		log_error "dot-config stow failed; aborting"
-		exit 1
-	}
-	stow_replica_package dot-agents "$HOME/.agents" "${stow_flags[@]}" || {
-		log_error "dot-agents stow failed; aborting"
-		exit 1
-	}
-	copy_directory_contents "$HOME/.agents/skills" "$HOME/.codex/skills" "Codex skills"
-	link_agent_skills
-	stow_replica_package dot-pi "$HOME/.pi" "${stow_flags[@]}" || {
-		log_error "dot-pi stow failed; aborting"
-		exit 1
-	}
-	if ! stow_flags_include -n "${stow_flags[@]}"; then
-		install_agent_instructions
-		install_agent_hooks
-	fi
-}
-
 # Cluster ~/.bashrc often returns before it sources dot-bashrc when the shell
 # is not interactive. The per-site snippet has to run above that return.
 ensure_site_bashrc_first() {
@@ -181,23 +149,6 @@ task_is_selected() {
 	grep -Fxq "$label" <<<"$selection"
 }
 
-ensure_cmds_for_selection() {
-	local selection="$1"
-	local -a cmds=()
-
-	if task_is_selected "$TASK_STOW" "$selection" ||
-		task_is_selected "$TASK_STOW_AGENTS" "$selection" ||
-		task_is_selected "$TASK_STOW_PI" "$selection"; then
-		cmds+=(stow)
-	fi
-
-	if [[ ${#cmds[@]} -eq 0 ]]; then
-		return 0
-	fi
-
-	ensure_cmd "${cmds[@]}"
-}
-
 # Sets REPLICA_SELECTION to newline-separated labels (canonical order).
 # Returns: 0 = ok, 1 = nothing selected, 2 = user cancelled gum
 pick_tasks_interactive() {
@@ -239,40 +190,40 @@ pick_tasks_interactive() {
 	return 0
 }
 
+# Run the selected tasks. Remaining args are stow flags (after -- from the CLI).
 run_selected_steps() {
 	local selection="$1"
+	shift
+	local -a stow_flags=("$@")
+	local -a packages=(
+		"$TASK_STOW" dot-config "$HOME/.config"
+		"$TASK_STOW_AGENTS" dot-agents "$HOME/.agents"
+		"$TASK_STOW_PI" dot-pi "$HOME/.pi"
+	)
+	local i agents=false mode=apply
+	task_is_selected "$TASK_STOW_AGENTS" "$selection" && agents=true
+	if stow_flags_include -n "${stow_flags[@]}"; then
+		mode=dry-run
+	elif stow_flags_include -D "${stow_flags[@]}"; then
+		mode=unstow
+	fi
 
 	if task_is_selected "$TASK_JULIA_CONFIG" "$selection"; then
 		setup_julia_config
 	fi
 
-	if task_is_selected "$TASK_STOW" "$selection"; then
-		stow_replica_package dot-config "$HOME/.config" || {
-			log_error "dot-config stow failed; aborting"
+	grep -q '^Stow ' <<<"$selection" && ensure_cmd stow
+	# Unlink while ~/.agents still resolves, before it is unstowed.
+	[[ "$agents" == true && "$mode" == unstow ]] && unlink_agent_configs
+	for ((i = 0; i < ${#packages[@]}; i += 3)); do
+		task_is_selected "${packages[i]}" "$selection" || continue
+		stow_replica_package "${packages[i + 1]}" "${packages[i + 2]}" "${stow_flags[@]}" || {
+			log_error "${packages[i + 1]} stow failed; aborting"
 			exit 1
 		}
-	fi
+	done
 
-	if task_is_selected "$TASK_STOW_AGENTS" "$selection"; then
-		stow_replica_package dot-agents "$HOME/.agents" || {
-			log_error "dot-agents stow failed; aborting"
-			exit 1
-		}
-		copy_directory_contents "$HOME/.agents/skills" "$HOME/.codex/skills" "Codex skills"
-		link_agent_skills
-	fi
-
-	if task_is_selected "$TASK_STOW_PI" "$selection"; then
-		stow_replica_package dot-pi "$HOME/.pi" || {
-			log_error "dot-pi stow failed; aborting"
-			exit 1
-		}
-	fi
-
-	if task_is_selected "$TASK_STOW_AGENTS" "$selection"; then
-		install_agent_instructions
-		install_agent_hooks
-	fi
+	[[ "$agents" == true && "$mode" == apply ]] && install_agent_configs
 
 	if task_is_selected "$TASK_BASHRC" "$selection"; then
 		ensure_bashrc_source
@@ -325,7 +276,7 @@ EOF
 	done
 
 	if [[ "$stow_passthrough" -eq 1 ]]; then
-		run_stow_passthrough "${stow_flags[@]}"
+		run_selected_steps "$(printf '%s\n' "$TASK_STOW" "$TASK_STOW_AGENTS" "$TASK_STOW_PI")" "${stow_flags[@]}"
 		log_info "Done."
 		exit 0
 	fi
@@ -344,7 +295,6 @@ EOF
 		exit 0
 	fi
 
-	ensure_cmds_for_selection "$REPLICA_SELECTION"
 	run_selected_steps "$REPLICA_SELECTION"
 
 	log_info "Done. Restart your shell or: source ~/.bash_profile"
