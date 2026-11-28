@@ -201,42 +201,6 @@ setup_github_cli_extensions() {
     done < <(packages_list .gh.extensions)
 }
 
-# https://github.com/marcosnils/bin — bootstrap via AUR bin-bin, self-install, then drop the package.
-setup_marcosnils_bin() {
-    INSTALL_DIR="${INSTALL_DIR:-$HOME/.local/bin}"
-
-    if command -v bin >/dev/null 2>&1 && ! pkg_installed bin-bin; then
-        log_info "marcosnils/bin already on PATH; skipping AUR bootstrap"
-        ensure_marcos_bin_config_default_path || true
-        return 0
-    fi
-
-    if ! pkg_installed bin-bin; then
-        log_info "Installing bin-bin (AUR) to bootstrap marcosnils/bin"
-        install_pkg bin-bin
-    fi
-
-    if ! command -v bin >/dev/null 2>&1; then
-        log_error "bin not on PATH after installing bin-bin"
-        return 1
-    fi
-
-    ensure_marcos_bin_config_default_path || true
-
-    log_info "Installing marcosnils/bin via bin (self-manage)"
-    bin install github.com/marcosnils/bin || {
-        log_error "marcosnils/bin self-install failed"
-        return 1
-    }
-
-    if pkg_installed bin-bin; then
-        log_info "Removing AUR bootstrap package bin-bin"
-        remove_pkg bin-bin
-    fi
-
-    log_success "marcosnils/bin ready"
-}
-
 # Single source of truth: menu label and bash function name gum returns (label:function).
 # Order here is the safe execution order; gum selection order is ignored.
 SETUP_STEPS=(
@@ -249,7 +213,6 @@ SETUP_STEPS=(
     'Install Omarchy themes:step_setup_omarchy_themes'
     'Install Omarchy plugins:step_setup_omarchy_plugins'
     'Install GitHub CLI extensions:step_install_gh_extensions'
-    'Setup marcosnils/bin:step_setup_marcosnils_bin'
     'Setup Television:step_setup_television'
     'Zotero setup:step_setup_zotero'
     'Setup zotero-cli:step_setup_zotero_cli'
@@ -343,10 +306,6 @@ step_setup_omarchy_plugins() {
 
 step_install_gh_extensions() {
     setup_github_cli_extensions
-}
-
-step_setup_marcosnils_bin() {
-    setup_marcosnils_bin || log_warning "marcosnils/bin setup failed; continuing"
 }
 
 step_setup_television() {

@@ -92,7 +92,7 @@ dotfiles-setup-packages.sh [--all]    # alias: dsp
 
 Gum menu of steps: remove default Omarchy webapps/packages, install from
 `packages.toml` (Arch packages, gh extensions, cargo crates, Yazi plugins,
-third-party Omarchy themes and shell plugins), marcosnils/bin, Television channels, Zotero plugins,
+third-party Omarchy themes and shell plugins), Television channels, Zotero plugins,
 LaTeX templates, tpm, Tailscale, Syncthing, juliaup. Ensures go-yq is installed
 via yay before any step that reads `packages.toml` (safe when migrating from
 Python `yq`).

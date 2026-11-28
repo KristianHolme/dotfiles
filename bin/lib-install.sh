@@ -114,7 +114,7 @@ ensure_replica_yq_via_bin() {
     else
         log_info "Installing go-yq via bin (required before packages.toml)"
     fi
-    marcos_bin_install_or_update_github github.com/mikefarah/yq yq || {
+    marcos_bin_reinstall_with_libc_glob "${INSTALL_DIR:-$HOME/.local/bin}/yq" github.com/mikefarah/yq || {
         log_error "Failed to bootstrap go-yq via bin"
         return 1
     }
@@ -812,132 +812,13 @@ setup_zotero_mcp_cli() {
     esac
 }
 
-# Install yazi and ya from the official GitHub release zip (bin only installs one binary).
-yazi_cmd_works() {
-    local cmd="$1"
-    command -v "$cmd" >/dev/null 2>&1 && "$cmd" --version >/dev/null 2>&1
-}
-
-yazi_release_asset_re() {
-    local glibc_ver="" use_musl=0
-    glibc_ver=$(detect_glibc_version || true)
-    if [[ -z "$glibc_ver" ]] || ! ver_ge "$glibc_ver" "2.39"; then
-        use_musl=1
-        if [[ -n "$glibc_ver" ]]; then
-            log_info "glibc $glibc_ver < 2.39; using musl yazi release"
-        else
-            log_info "glibc version unknown; using musl yazi release"
-        fi
-    fi
-
-    case "$(uname -m)" in
-    aarch64 | arm64)
-        if [[ "$use_musl" -eq 1 ]]; then
-            echo 'yazi-aarch64-unknown-linux-musl\.zip$'
-        else
-            echo 'yazi-aarch64-unknown-linux-gnu\.zip$'
-        fi
-        ;;
-    x86_64 | amd64)
-        if [[ "$use_musl" -eq 1 ]]; then
-            echo 'yazi-x86_64-unknown-linux-musl\.zip$'
-        else
-            echo 'yazi-x86_64-unknown-linux-gnu\.zip$'
-        fi
-        ;;
-    *)
-        log_error "Unsupported architecture for yazi release: $(uname -m)"
-        return 1
-        ;;
-    esac
-}
-
-install_yazi_from_release() {
-    local install_base="${INSTALL_DIR:-$HOME/.local/bin}"
-    local need_install=0 asset_re="" asset_url="" tmp="" extract_dir="" latest_ver="" cur_ver="" cmd=""
-
-    marcos_bin_prepend_path
-    if [[ -n "${DOTFILES_INSTALL_ROOT:-}" ]]; then
-        [[ -x "$install_base/yazi" ]] && yazi_cmd_works "$install_base/yazi" || need_install=1
-        [[ -x "$install_base/ya" ]] && yazi_cmd_works "$install_base/ya" || need_install=1
-    else
-        yazi_cmd_works yazi || need_install=1
-        yazi_cmd_works ya || need_install=1
-    fi
-
-    ensure_cmd curl unzip install
-
-    asset_re=$(yazi_release_asset_re) || return 1
-
-    asset_url=$(find_asset_url "sxyazi/yazi" "$asset_re") || {
-        if [[ "$need_install" -eq 0 ]]; then
-            log_warning "Could not query latest yazi release; keeping existing yazi/ya"
-            return 0
-        fi
-        log_error "Could not find yazi release zip matching $asset_re"
-        return 1
-    }
-
-    # Outdated binaries count as missing: ya pkg upgrades plugins to latest,
-    # which can require a newer yazi than an old-but-working install.
-    latest_ver=$(first_version_from_output <<<"$asset_url" || true)
-    if [[ "$need_install" -eq 0 && -n "$latest_ver" ]]; then
-        for cmd in yazi ya; do
-            if [[ -n "${DOTFILES_INSTALL_ROOT:-}" ]]; then
-                cur_ver=$("$install_base/$cmd" --version 2>/dev/null | first_version_from_output || true)
-            else
-                cur_ver=$("$cmd" --version 2>/dev/null | first_version_from_output || true)
-            fi
-            if [[ -z "$cur_ver" ]] || ! ver_ge "$cur_ver" "$latest_ver"; then
-                log_info "$cmd ${cur_ver:-unknown} older than latest release $latest_ver; upgrading"
-                need_install=1
-            fi
-        done
-    fi
-
-    if [[ "$need_install" -eq 0 ]]; then
-        log_info "yazi and ya up to date (${latest_ver:-unknown}); skipping release install"
-        return 0
-    fi
-
-    tmp=$(mktemp -d)
-    trap 't="${tmp:-}"; [[ -n "$t" ]] && rm -rf "$t"' RETURN
-
-    log_info "Downloading yazi release (yazi + ya) from $asset_url"
-    curl -fsSL --max-time "${CURL_TIMEOUT:-120}" -o "$tmp/yazi.zip" "$asset_url" || {
-        log_error "Failed to download yazi release"
-        return 1
-    }
-    unzip -q "$tmp/yazi.zip" -d "$tmp"
-
-    extract_dir=$(find "$tmp" -mindepth 1 -maxdepth 1 -type d | head -n1 || true)
-    if [[ -z "$extract_dir" || ! -f "$extract_dir/yazi" || ! -f "$extract_dir/ya" ]]; then
-        log_error "yazi release zip missing yazi or ya binary"
-        return 1
-    fi
-
-    # Always install both so yazi and ya stay in lockstep (a mismatched pair
-    # leaves plugins requiring a newer yazi than the one installed).
-    mkdir -p "$install_base"
-    install -m 0755 "$extract_dir/yazi" "$install_base/yazi"
-    log_success "Installed yazi -> $install_base/yazi"
-    install -m 0755 "$extract_dir/ya" "$install_base/ya"
-    log_success "Installed ya -> $install_base/ya"
-
-    marcos_bin_prepend_path
-    if ! yazi_cmd_works ya; then
-        log_error "ya installed but does not run (check glibc / try musl build)"
-        return 1
-    fi
-}
-
 setup_yazi_plugins() {
     if ! command -v mdv >/dev/null 2>&1; then
         log_warning "mdv not on PATH (install cargo crates first); mdv-previewer will not work"
     fi
 
-    if ! yazi_cmd_works ya; then
-        log_warning "ya not working on PATH (install yazi release first); skipping Yazi plugins"
+    if ! ya --version >/dev/null 2>&1; then
+        log_warning "ya not working on PATH (install yazi first); skipping Yazi plugins"
         return 0
     fi
 
@@ -1225,24 +1106,6 @@ marcos_bin_is_managed_at() {
     jq -e --arg p "$install_path" '.bins | has($p)' "$conf" >/dev/null 2>&1
 }
 
-# True when marcosnils/bin already tracks this provider URL in config.json (idempotent re-runs).
-# bin may store the short spec (github.com/owner/repo) or a full release/tag URL after install.
-marcos_bin_is_registered() {
-    local spec="$1" conf="" repo=""
-    conf=$(marcos_bin_config_path)
-    [[ -f "$conf" ]] || return 1
-    repo="${spec#github.com/}"
-    if [[ -z "$repo" || "$repo" == "$spec" ]]; then
-        return 1
-    fi
-    jq -e --arg spec "$spec" --arg repo "$repo" '
-        any(.bins[]?;
-            .url == $spec
-            or (.url | test("github\\.com/" + ($repo | gsub("\\."; "\\\\.")) + "(/|$|\\?|#)"; "i"))
-        )
-    ' "$conf" >/dev/null 2>&1
-}
-
 # Create a minimal bin config so first run does not prompt for a download directory.
 ensure_marcos_bin_config_default_path() {
     local conf="" dir="" install_base="${INSTALL_DIR:-$HOME/.local/bin}"
@@ -1323,65 +1186,6 @@ install_marcos_bin_bootstrap() {
     log_success "Installed bin (self-managed) -> $install_base/bin"
 }
 
-# Skip install if spec URL is already in bin config (cheap idempotent re-runs).
-marcos_bin_install_if_missing() {
-    local spec="$1"
-    if marcos_bin_is_registered "$spec"; then
-        log_info "bin already manages $spec; skipping install"
-        return 0
-    fi
-    log_info "bin install $spec"
-    bin install "$spec" || return 1
-}
-
-# With install_root, only skip when the CLI already lives in INSTALL_DIR.
-# Otherwise PATH skip still honors distro/other installs (e.g. bat vs batcat).
-marcos_bin_install_if_missing_and_cmd_absent() {
-    local spec="$1" cmd="$2"
-    local dest="${INSTALL_DIR:-$HOME/.local/bin}/$cmd"
-    if [[ -n "${DOTFILES_INSTALL_ROOT:-}" ]]; then
-        if [[ -x "$dest" ]]; then
-            log_info "$cmd already at $dest; skipping bin install ($spec)"
-            return 0
-        fi
-        log_info "Installing $cmd into install_root ($dest)"
-        marcos_bin_reinstall_with_libc_glob "$dest" "$spec" || return 1
-        return 0
-    fi
-    if command -v "$cmd" >/dev/null 2>&1; then
-        log_info "$cmd already on PATH; skipping bin install ($spec)"
-        return 0
-    fi
-    marcos_bin_install_if_missing "$spec"
-}
-
-# If spec is registered, run bin update; otherwise bin install (e.g. prefer bin over a distro binary).
-marcos_bin_install_or_update_github() {
-    local spec="$1"
-    local binary_name="$2"
-    local install_path="${INSTALL_DIR:-$HOME/.local/bin}/$binary_name"
-    if [[ -n "${DOTFILES_INSTALL_ROOT:-}" ]]; then
-        marcos_bin_install_if_missing_and_cmd_absent "$spec" "$binary_name"
-        return
-    fi
-    local -a update_flags=(-p)
-    export_github_token_from_gh_if_needed
-    if [[ "${DOTFILES_SETUP_UNATTENDED:-0}" == "1" ]] || dotfiles_setup_upgrade_enabled; then
-        update_flags+=(-y)
-    fi
-    if marcos_bin_is_registered "$spec" || marcos_bin_is_managed_at "$install_path"; then
-        log_info "bin update $binary_name"
-        bin update "$binary_name" "${update_flags[@]}" </dev/null || return 1
-        return 0
-    fi
-    if [[ -e "$install_path" ]]; then
-        log_info "Removing unmanaged $binary_name at $install_path before bin install"
-        rm -f "$install_path"
-    fi
-    log_info "bin install $spec"
-    bin install "$spec" || return 1
-}
-
 # Prefer musl release assets when glibc is old or unknown (same cutoff as yazi).
 marcos_bin_prefer_musl() {
     local glibc_ver=""
@@ -1396,7 +1200,7 @@ marcos_bin_prefer_musl() {
 # Text after `/` matches a file inside an archive (full path or base name).
 # A glob that matches more than one asset makes bin prompt. Stdin is closed,
 # so that prompt fails. Patterns are specific enough to match one asset:
-# Rust triples name eza/btop (`*x86_64-unknown-linux-musl.tar.gz`), raw Go
+# Rust triples name eza/yazi (`*x86_64-unknown-linux-musl.{tar.gz,zip}`), raw Go
 # binaries end in `linux_amd64` (yq, shfmt), and the archive member is the
 # command name (`btop/bin/btop`, `git-lfs`).
 marcos_bin_asset_globs() {
@@ -1407,13 +1211,13 @@ marcos_bin_asset_globs() {
     *) arch='x86_64' ;;
     esac
 
-    if marcos_bin_prefer_musl; then
-        echo "*${arch}-unknown-linux-musl.tar.gz/${cmd}"
-        echo "*${arch}-unknown-linux-gnu.tar.gz/${cmd}"
-    else
-        echo "*${arch}-unknown-linux-gnu.tar.gz/${cmd}"
-        echo "*${arch}-unknown-linux-musl.tar.gz/${cmd}"
-    fi
+    local libc libcs=(gnu musl) ext
+    marcos_bin_prefer_musl && libcs=(musl gnu)
+    for libc in "${libcs[@]}"; do
+        for ext in tar.gz zip; do
+            echo "*${arch}-unknown-linux-${libc}.${ext}/${cmd}"
+        done
+    done
 
     case "$(uname -m)" in
     aarch64 | arm64)
@@ -1447,39 +1251,58 @@ marcos_bin_reinstall_with_libc_glob() {
     return 1
 }
 
-# Move bin-managed binaries that still live under $HOME into INSTALL_DIR.
-marcos_bin_relocate_managed_to_install_dir() {
-    local conf="" path="" url="" dest="" name="" install_base="${INSTALL_DIR:-$HOME/.local/bin}"
-    [[ -n "${DOTFILES_INSTALL_ROOT:-}" ]] || return 0
-    conf=$(marcos_bin_config_path)
-    [[ -f "$conf" ]] || return 0
-    command -v jq >/dev/null 2>&1 || return 0
-    mkdir -p "$install_base"
-
-    while IFS= read -r path; do
-        [[ -n "$path" ]] || continue
-        case "$path" in
-        "$install_base"/*) continue ;;
-        esac
-        url=$(jq -r --arg p "$path" '.bins[$p].url // empty' "$conf")
-        [[ -n "$url" ]] || continue
-        name="$(basename "$path")"
-        dest="$install_base/$name"
-        if [[ -x "$dest" ]]; then
-            log_info "$name already at $dest; removing old $path"
-            bin remove "$path" </dev/null 2>/dev/null || rm -f "$path"
-            continue
-        fi
-        log_info "Relocating $name from $path -> $dest"
-        if ! marcos_bin_reinstall_with_libc_glob "$dest" "$url"; then
-            log_warning "Could not relocate $path; leaving in place"
-            continue
-        fi
-        bin remove "$path" </dev/null 2>/dev/null || rm -f "$path"
-    done < <(jq -r '.bins | keys[]?' "$conf")
+# Install CMD from SPEC (github.com/owner/repo) into $INSTALL_DIR with bin.
+# Skips a CMD that is already installed, unless it sits in $INSTALL_DIR
+# without being bin-managed (then bin takes it over, so --upgrade updates it).
+# ASSET_GLOB, when given, replaces the libc/arch globs.
+marcos_bin_install_cmd() {
+    local spec="$1" cmd="$2" glob="${3:-}"
+    local dest="${INSTALL_DIR:-$HOME/.local/bin}/$cmd"
+    if tool_present "$cmd" && { [[ ! -e "$dest" ]] || marcos_bin_is_managed_at "$dest"; }; then
+        log_info "$cmd already installed; skipping ($spec)"
+        return 0
+    fi
+    log_info "Installing $cmd via bin ($spec) -> $dest"
+    if [[ -z "$glob" ]]; then
+        marcos_bin_reinstall_with_libc_glob "$dest" "$spec"
+        return
+    fi
+    export_github_token_from_gh_if_needed
+    bin install -f -n "$glob" "$spec" "$dest" </dev/null
 }
 
-# After relocate, update any remaining outdated binaries without the interactive picker.
+# Install CMDs from packages.toml (entries "spec:command") with bin.
+marcos_bin_install_list() {
+    local entry
+    while IFS= read -r entry; do
+        [[ -n "$entry" ]] || continue
+        marcos_bin_install_cmd "${entry%%:*}" "${entry##*:}" ||
+            log_warning "bin install failed: $entry; continuing"
+    done
+}
+
+# Neovim AppImage; neovim-releases builds for glibc older than 2.29.
+install_neovim() {
+    local repo=github.com/neovim/neovim arch=x86_64 glibc=""
+    case "$(uname -m)" in aarch64 | arm64) arch=arm64 ;; esac
+    glibc=$(detect_glibc_version || true)
+    if [[ -z "$glibc" ]] || ! ver_ge "$glibc" 2.29; then
+        repo=github.com/neovim/neovim-releases
+    fi
+    # Pre-bin layout: nvim -> nvim.appimage, downloaded by hand.
+    if [[ -L "$INSTALL_DIR/nvim" && "$(readlink "$INSTALL_DIR/nvim")" == *nvim.appimage ]]; then
+        rm -f "$INSTALL_DIR/nvim" "$INSTALL_DIR/nvim.appimage"
+    fi
+    marcos_bin_install_cmd "$repo" nvim "nvim-linux-${arch}.appimage"
+}
+
+# yazi and ya come from the same release zip.
+install_yazi() {
+    marcos_bin_install_cmd github.com/sxyazi/yazi yazi &&
+        marcos_bin_install_cmd github.com/sxyazi/yazi ya
+}
+
+# Update every outdated bin-managed binary without the interactive picker.
 marcos_bin_update_remaining_with_asset_glob() {
     local conf="" path="" url=""
     conf=$(marcos_bin_config_path)
@@ -1493,9 +1316,10 @@ marcos_bin_update_remaining_with_asset_glob() {
         if bin update --dry-run "$path" </dev/null >/dev/null 2>&1; then
             continue
         fi
-        log_info "Updating $path with libc asset glob"
-        marcos_bin_reinstall_with_libc_glob "$path" "$url" ||
-            log_warning "bin install retry failed: $path"
+        log_info "Updating $path"
+        bin update -y -p "$path" </dev/null ||
+            marcos_bin_reinstall_with_libc_glob "$path" "$url" ||
+            log_warning "bin update failed: $path"
     done < <(jq -r '.bins | keys[]?' "$conf")
 }
 
@@ -1507,7 +1331,6 @@ marcos_bin_update_managed() {
     fi
     export_github_token_from_gh_if_needed
     log_info "Checking bin-managed tools for updates"
-    marcos_bin_relocate_managed_to_install_dir || true
     marcos_bin_update_remaining_with_asset_glob || true
 }
 
@@ -1525,13 +1348,6 @@ github_api() {
         -H "Accept: application/vnd.github+json" \
         -H "X-GitHub-Api-Version: 2022-11-28" \
         "${hdr[@]}" "https://api.github.com/$path"
-}
-
-# Print the latest release tag of owner/repo (e.g. v0.23.0).
-get_latest_tag() {
-    local tag
-    tag=$(github_api "repos/$1/releases/latest" | jq -r '.tag_name // empty') || return 1
-    [[ -n "$tag" ]] && echo "$tag"
 }
 
 # Print the first download URL of owner/repo's latest release whose asset name

@@ -47,12 +47,6 @@ else
 fi
 export DOTFILES_INSTALL_DIR_FROM_USER
 
-# Backward compat: GITHUB_TOKEN was documented historically; bin uses GITHUB_AUTH_TOKEN.
-if [[ -z "${GITHUB_AUTH_TOKEN:-}" && -n "${GITHUB_TOKEN:-}" ]]; then
-    GITHUB_AUTH_TOKEN="$GITHUB_TOKEN"
-    export GITHUB_AUTH_TOKEN
-fi
-
 arch_is_supported() {
     case "$(uname -m)" in
     x86_64 | amd64 | aarch64 | arm64) return 0 ;;
@@ -82,68 +76,6 @@ ensure_github_api_access() {
     fi
     log_error "Could not read a token from gh; try: gh auth login"
     return 1
-}
-
-install_neovim() {
-    local latest_tag="" latest_ver="" current_ver="" glibc_ver="" asset_url="" tmp=""
-    local nvim_repo="neovim/neovim"
-
-    glibc_ver=$(detect_glibc_version || true)
-
-    if [[ -n "$glibc_ver" ]] && ver_ge "$glibc_ver" "2.29"; then
-        nvim_repo="neovim/neovim"
-    else
-        nvim_repo="neovim/neovim-releases"
-    fi
-
-    latest_tag=$(get_latest_tag "$nvim_repo" || true)
-    latest_ver="${latest_tag#v}"
-
-    if command -v nvim >/dev/null 2>&1; then
-        local raw_version
-        raw_version=$(nvim --version 2>/dev/null | head -n1 || true)
-        current_ver=$(echo "$raw_version" | first_version_from_output || true)
-        [[ "${DEBUG:-}" == "1" ]] && log_info "DEBUG: neovim raw version output: '$raw_version', extracted: '$current_ver'"
-    else
-        current_ver=""
-    fi
-
-    if [[ -n "$current_ver" && -n "$latest_ver" ]]; then
-        if [[ "$current_ver" == "$latest_ver" ]]; then
-            log_info "neovim already up to date ($current_ver)"
-            return 0
-        fi
-        if ver_ge "$current_ver" "$latest_ver"; then
-            log_info "neovim is newer or equal ($current_ver >= $latest_ver); skipping"
-            return 0
-        fi
-    fi
-
-    mkdir -p "$INSTALL_DIR"
-
-    case "$(uname -m)" in
-    aarch64 | arm64)
-        asset_url=$(find_asset_url "$nvim_repo" 'nvim-linux-arm64\.appimage$' || true)
-        ;;
-    *)
-        asset_url=$(find_asset_url "$nvim_repo" 'nvim-linux-x86_64\.appimage$' || true)
-        ;;
-    esac
-    if [[ -z "$asset_url" ]]; then
-        log_error "Could not find neovim AppImage asset"
-        return 1
-    fi
-    tmp=$(mktemp -d)
-    trap 't="${tmp:-}"; [[ -n "$t" ]] && rm -rf "$t"' RETURN
-    log_info "Downloading neovim AppImage from $asset_url"
-    local timeout="${CURL_TIMEOUT:-300}"
-    curl --max-time "$timeout" -fsSL "$asset_url" -o "$tmp/nvim.AppImage" || {
-        log_error "Failed to download neovim"
-        return 1
-    }
-    install -m 0755 "$tmp/nvim.AppImage" "$INSTALL_DIR/nvim.appimage"
-    ln -sf "$INSTALL_DIR/nvim.appimage" "$INSTALL_DIR/nvim"
-    log_success "Installed neovim (AppImage) -> $INSTALL_DIR/nvim (symlink)"
 }
 
 install_stow() {
@@ -218,28 +150,6 @@ configure_git_lfs_hooks() {
     fi
 }
 
-replica_install_tools_with_bin() {
-    local -a pairs=()
-    mapfile -t pairs < <(packages_list .bin.replica.install) || return 1
-
-    local pair spec cmd
-    for pair in "${pairs[@]}"; do
-        spec="${pair%%:*}"
-        cmd="${pair##*:}"
-        # Prefer mikefarah go-yq; replace legacy Python yq or other unmanaged binaries.
-        if [[ "$cmd" == "yq" && -z "${DOTFILES_INSTALL_ROOT:-}" ]]; then
-            if go_yq_available; then
-                log_info "go-yq already on PATH; skipping bin install ($spec)"
-                continue
-            fi
-            marcos_bin_install_or_update_github "$spec" "$cmd" \
-                || log_warning "bin install failed: $spec; continuing"
-            continue
-        fi
-        marcos_bin_install_if_missing_and_cmd_absent "$spec" "$cmd" || log_warning "bin install failed: $spec; continuing"
-    done
-}
-
 maybe_install_cursor_cli() {
     if command -v cursor >/dev/null 2>&1; then
         if dotfiles_setup_upgrade_enabled; then
@@ -272,13 +182,13 @@ Usage: $0 [--upgrade] [--zotero]
 Install user-local CLI tools (no sudo) using marcosnils/bin for
 GitHub release binaries. Binaries go to INSTALL_DIR (default ~/.local/bin).
 
-Each listed tool skips bin install if its CLI is already on PATH (except bin bootstrap).
+Each listed tool skips bin install if its CLI is already on PATH (except bin
+bootstrap). Neovim and yazi also install through bin.
 
   --upgrade, -u   Check for updates and upgrade installed tools: bin-managed
-                  binaries, uv (self + replica tools), rustup, cargo crates,
-                  prefix-built stow, juliaup, tpm, and Cursor CLI if present.
-                  Neovim, yazi, and yazi plugins already version-check
-                  on every run.
+                  binaries (incl. Neovim, yazi), uv (self + replica tools),
+                  rustup, cargo crates, prefix-built stow, juliaup, tpm, and
+                  Cursor CLI if present.
 
 Authentication: after gh is available (preinstalled or via bin), set GITHUB_AUTH_TOKEN (PAT, no
 scopes) or run gh auth login so the token is exported for bin and curl API calls.
@@ -363,13 +273,11 @@ EOF
     local -a prereqs=()
     mapfile -t prereqs < <(packages_list .bin.replica.prereq) || exit 1
 
-    local pair spec cmd
+    local pair
     for pair in "${prereqs[@]}"; do
-        spec="${pair%%:*}"
-        cmd="${pair##*:}"
-        log_info "Installing prerequisite via bin ($cmd): $spec"
-        if ! marcos_bin_install_if_missing_and_cmd_absent "$spec" "$cmd"; then
-            log_error "bin install $spec failed; cannot continue"
+        log_info "Installing prerequisite via bin: $pair"
+        if ! marcos_bin_install_cmd "${pair%%:*}" "${pair##*:}"; then
+            log_error "bin install $pair failed; cannot continue"
             exit 1
         fi
     done
@@ -392,7 +300,7 @@ EOF
         log_info "DEBUG: CURL_TIMEOUT=${CURL_TIMEOUT:-default}"
     fi
 
-    replica_install_tools_with_bin
+    marcos_bin_install_list < <(packages_list .bin.replica.install)
     if dotfiles_setup_upgrade_enabled; then
         marcos_bin_update_managed
     fi
@@ -402,7 +310,7 @@ EOF
     else
         log_info "Skipping zotero-cli (pass --zotero to install)"
     fi
-    install_yazi_from_release || log_warning "yazi release install failed; continuing"
+    install_yazi || log_warning "yazi install failed; continuing"
     setup_cargo_crates || log_warning "cargo crate setup failed; continuing"
     setup_yazi_plugins || log_warning "Yazi plugin setup failed; continuing"
     configure_git_lfs_hooks
