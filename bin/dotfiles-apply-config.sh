@@ -21,102 +21,56 @@ Arguments after -- are passed to GNU Stow (e.g. unstow: $0 -- -D, dry-run: $0 --
 EOF
 }
 
-stow_with_conflict_detection() {
-	local packages_dir="$1"
-	local package_name="$2"
-	local target_dir="$3"
-	local description="$4"
-	shift 4
-	local extra_flags=("$@")
-
-	[[ -d "$packages_dir/$package_name" ]] || return 0
-
-	if stow_flags_include -n "${extra_flags[@]}"; then
-		log_info "Dry-run stow for $description..."
-		local stow_op="-R"
-		local __flag
-		for __flag in "${extra_flags[@]}"; do
-			if [[ "$__flag" == --override* ]]; then
-				stow_op="-S"
-				break
-			fi
-		done
-		stow -d "$packages_dir" -t "$target_dir" $stow_op --dotfiles "${extra_flags[@]}" "$package_name"
-		return 0
-	fi
-
-	log_info "Checking for conflicts in $description..."
-
-	set +e
-	local dry_run_output stow_op="-R" __flag
-	for __flag in "${extra_flags[@]}"; do
-		if [[ "$__flag" == --override* ]]; then
-			stow_op="-S"
-			break
-		fi
-	done
-	dry_run_output=$(stow -n -d "$packages_dir" -t "$target_dir" $stow_op -v --dotfiles "${extra_flags[@]}" "$package_name" 2>&1)
-	local dry_run_status=$?
-	set -e
-
-	if [[ $dry_run_status -eq 0 ]]; then
-		log_info "No conflicts detected, proceeding with $description symlinks..."
-		stow -d "$packages_dir" -t "$target_dir" $stow_op -v --dotfiles "${extra_flags[@]}" "$package_name"
-		log_success "Successfully linked $description"
-	else
-		log_warning "Conflicts detected in $description:"
-		echo "$dry_run_output" | grep -E "(WARNING|ERROR|existing)" || echo "$dry_run_output"
-		echo
-
-		if ! command -v gum >/dev/null 2>&1; then
-			log_warning "gum not found. Install with: pacman -S gum"
-			log_warning "Manual resolution required for $description conflicts"
-			return 1
-		fi
-
-		local choice
-		choice=$(gum choose \
-			"Adopt conflicting files (move them to dotfiles repo)" \
-			"Abort (keep existing files)" \
-			--header "How should conflicts be resolved for $description?") || choice="Abort (keep existing files)"
-
-		case "$choice" in
-		"Adopt conflicting files"*)
-			log_info "Adopting conflicting files for $description..."
-			stow -d "$packages_dir" -t "$target_dir" $stow_op -v --dotfiles --adopt "${extra_flags[@]}" "$package_name" || {
-				log_warning "Adopt failed; attempting plain stow with override..."
-				stow -d "$packages_dir" -t "$target_dir" $stow_op -v --dotfiles "${extra_flags[@]}" "$package_name"
-			}
-			log_success "Adopted conflicts and linked $description"
-			log_warning "Conflicting files moved to dotfiles repo - review and commit changes"
-			;;
-		"Abort"*)
-			log_info "Aborted $description linking due to conflicts"
-			return 1
-			;;
-		esac
-	fi
-}
-
 apply_configs() {
-	local -a user_stow_flags=("$@")
-	local -a stow_flags=()
+	# Plain stow (-S), not restow: ~/.agents is a folded link into the repo, and
+	# Omarchy puts absolute skill symlinks there; restow would unfold it and fail
+	# on them.
+	local -a stow_flags
+	merge_apply_stow_flags stow_flags -S "$@"
 
 	log_info "Linking with GNU Stow"
 	ensure_cmd "stow"
 
-	local packages_dir
-	packages_dir="$(realpath "$SCRIPT_DIR/..")"
+	local -a stow_cmd=(stow -d "$(realpath "$SCRIPT_DIR/..")" -t "$TARGET_HOME" -v "${stow_flags[@]}")
 
-	if [[ ${#user_stow_flags[@]} -gt 0 ]]; then
-		merge_apply_stow_flags stow_flags "${user_stow_flags[@]}"
-	else
-		stow_flags=(--dotfiles --override='.*' --no-folding)
+	if stow_flags_include -n "${stow_flags[@]}"; then
+		"${stow_cmd[@]}" default
+		return 0
 	fi
 
-	stow_with_conflict_detection "$packages_dir" "default" "$TARGET_HOME" "default files" "${stow_flags[@]}"
+	local dry_run_output
+	if dry_run_output=$("${stow_cmd[@]}" -n default 2>&1); then
+		"${stow_cmd[@]}" default
+		log_success "Configuration linking completed"
+		return 0
+	fi
 
-	log_success "Configuration linking completed"
+	log_warning "Conflicts detected:"
+	echo "$dry_run_output" | grep -E "(WARNING|ERROR|existing)" || echo "$dry_run_output"
+	echo
+
+	if ! command -v gum >/dev/null 2>&1; then
+		log_warning "gum not found; resolve the conflicts manually"
+		return 1
+	fi
+
+	local choice
+	choice=$(gum choose \
+		"Adopt conflicting files (move them to dotfiles repo)" \
+		"Abort (keep existing files)" \
+		--header "How should conflicts be resolved?") || choice="Abort"
+
+	case "$choice" in
+	"Adopt"*)
+		"${stow_cmd[@]}" --adopt default
+		log_success "Adopted conflicts and linked default files"
+		log_warning "Conflicting files moved to dotfiles repo - review and commit changes"
+		;;
+	*)
+		log_info "Aborted linking due to conflicts"
+		return 1
+		;;
+	esac
 }
 
 unapply_configs() {
@@ -248,7 +202,7 @@ reload_hyprland() {
 
 	if [[ $reload_status -ne 0 ]]; then
 		if echo "$reload_output" | grep -qiE "(workspace|monitor)" && echo "$reload_output" | grep -qiE "(not found|does not exist|ignored|warning)"; then
-			log_warning "Hyprland reloaded with warnings about workspace/monitor bindings (normal when switching profiles)"
+			log_warning "Hyprland reloaded with warnings about workspace/monitor bindings"
 		else
 			log_warning "Hyprland reload failed:"
 			echo "$reload_output" | head -10

@@ -3,11 +3,9 @@
 
 local home = os.getenv("HOME") or ""
 
--- SUPER+CTRL+RETURN is Herdr when preinstalled bindings are on; it opens Fain's
--- quick terminal in the middle of the screen instead, and SUPER+CTRL+arrows at
--- each edge. Fain runs the action (`rex do`); its layer rules are
--- in windows.lua.
-hl.unbind("SUPER + CTRL + RETURN")
+-- Fain's quick terminal: SUPER+CTRL+RETURN in the middle of the screen,
+-- SUPER+CTRL+arrows at each edge. Fain runs the action (`rex do`); its layer
+-- rules are in windows.lua.
 o.bind("SUPER + CTRL + RETURN", "Fain quick terminal", "rex do quick.toggle position=center")
 o.bind("SUPER + CTRL + UP", "Fain quick terminal at the top", "rex do quick.toggle position=top")
 o.bind("SUPER + CTRL + DOWN", "Fain quick terminal at the bottom", "rex do quick.toggle position=bottom")
@@ -26,7 +24,7 @@ o.bind(
 	"[float;center;size 1000 600] uwsm-app -- nautilus --new-window"
 )
 
--- Quattro preinstalled default is Google Photos; old scratch-nvim chord.
+-- Quattro default here is Google Photos.
 hl.unbind("SUPER + SHIFT + P")
 o.bind("SUPER + SHIFT + P", "Omawrite (floating)", "[float;center;size 600 500] uwsm-app -- omawrite")
 

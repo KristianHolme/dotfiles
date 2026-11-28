@@ -87,17 +87,7 @@ stow_replica_package() {
 		return 0
 	fi
 
-	# Default to restow (-R), same as local apply-config: unstow then stow so
-	# renamed/removed package files (e.g. skill.md → SKILL.md) do not leave
-	# dangling target symlinks that break cp -LR into ~/.codex/skills.
-	if [[ ${#stow_flags[@]} -gt 0 ]]; then
-		merge_apply_stow_flags apply_flags "${stow_flags[@]}"
-		if ! stow_flags_include -S "${apply_flags[@]}" && ! stow_flags_include -R "${apply_flags[@]}"; then
-			apply_flags+=(-R)
-		fi
-	else
-		apply_flags=(--dotfiles --no-folding -R)
-	fi
+	merge_apply_stow_flags apply_flags "${stow_flags[@]}"
 
 	log_info "Stowing default/$package into $target..."
 	if stow -d "$stow_dir" -t "$target" "${apply_flags[@]}" "$package" -v; then
@@ -344,8 +334,8 @@ EOF
 		skip_menu=true
 	fi
 
-	pick_tasks_interactive "$skip_menu"
-	pick_rc=$?
+	pick_rc=0
+	pick_tasks_interactive "$skip_menu" || pick_rc=$?
 	if [[ "$pick_rc" -eq 1 ]]; then
 		log_info "No tasks selected; nothing to do"
 		exit 0

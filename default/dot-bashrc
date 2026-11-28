@@ -65,7 +65,6 @@ if [[ "$USER" == "kristian" ]]; then
     alias dac='$HOME/dotfiles/bin/dotfiles-apply-config.sh'
     alias dsp='$HOME/dotfiles/bin/dotfiles-setup-packages.sh'
     alias drs='$HOME/dotfiles/bin/dotfiles-rsync-ssh.sh'
-    alias dst='$HOME/dotfiles/bin/dotfiles-ssh-tmux.sh'
     alias viewclaw='virt-viewer -c qemu+ssh://kristian@bengal/system claw'
 else
     alias dsr='dotfiles-setup-replica.sh'

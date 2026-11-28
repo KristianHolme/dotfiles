@@ -27,7 +27,7 @@ keybind = shift+enter=csi:13;2u
 keybind = alt+shift+enter=csi:13;4u
 # Super-modified variants: Hyprland universal clipboard injects ctrl/shift+insert
 # via wtype while Super is still physically held, so the merged event arrives as
-# super+ctrl/shift+insert (matters for the quick terminal layer surface).
+# super+ctrl/shift+insert.
 keybind = super+shift+insert=paste_from_clipboard
 keybind = super+control+insert=copy_to_clipboard
 keybind = super+control+shift+alt+arrow_down=resize_split:down,100
@@ -56,12 +56,6 @@ quit-after-last-window-closed = false
 
 # Slowdown mouse scrolling
 mouse-scroll-multiplier = 1.5
-
-# Quick terminal
-quick-terminal-position = center
-quick-terminal-size = 70%, 40%
-quick-terminal-keyboard-interactivity = exclusive
-gtk-quick-terminal-namespace = quickterminal
 
 # Fix general slowness on hyprland (https://github.com/ghostty-org/ghostty/discussions/3224)
 async-backend = epoll

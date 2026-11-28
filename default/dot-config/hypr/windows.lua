@@ -4,8 +4,6 @@ o.window({ class = "^Google-chrome$", initial_title = "^.*_/$" }, { tile = true 
 
 o.window({ title = "^Floating Terminal$" }, { float = true, center = true, size = { 600, 500 } })
 
-o.window({ class = "^org\\.dotfiles\\.quicknotes$" }, { float = true, center = true, size = { 600, 500 } })
-
 o.window({ class = "^cursor$" }, { workspace = "2" })
 
 -- Open links in the background: Vivaldi doesn't take focus when activated.
@@ -117,12 +115,6 @@ o.window({ class = "^Zotero$", title = "^Progress$" }, {
 o.window({ class = "^org\\.quickshell$", title = "^Downloads$" }, { tag = "-floating-window" })
 o.window({ class = "^org\\.quickshell$", title = "^Downloads$" }, { float = true })
 o.window({ class = "^org\\.quickshell$", title = "^Downloads$" }, { move = { "(monitor_w-536)", 34 } })
-
-hl.layer_rule({
-    name = "ghostty-quick-terminal",
-    match = { namespace = "quickterminal" },
-    dim_around = true,
-})
 
 -- Fain's quick terminal: one layer namespace per position, so each slides in
 -- from its own edge; Fain dims the rest of the screen itself (fain-quick-dim).

@@ -418,24 +418,15 @@ unlink_agent_configs() {
 }
 
 # Merge script defaults with user stow flags for apply mode. Sets merged flags via nameref.
+# Defaults to restow (-R) so files renamed or removed in the repo do not leave
+# dangling symlinks in the target.
 merge_apply_stow_flags() {
     local -n _merged="$1"
     shift
-    local -a user_flags=("$@")
-    local arg has_override=0 has_no_folding=0
-
     _merged=(--dotfiles)
-    for arg in "${user_flags[@]}"; do
-        [[ "$arg" == --override* ]] && has_override=1
-        [[ "$arg" == --no-folding ]] && has_no_folding=1
-    done
-    if [[ "$has_override" -eq 0 ]]; then
-        _merged+=(--override='.*')
+    stow_flags_include --no-folding "$@" || _merged+=(--no-folding)
+    if ! stow_flags_include -S "$@" && ! stow_flags_include -R "$@"; then
+        _merged+=(-R)
     fi
-    if [[ "$has_no_folding" -eq 0 ]]; then
-        _merged+=(--no-folding)
-    fi
-    if [[ ${#user_flags[@]} -gt 0 ]]; then
-        _merged+=("${user_flags[@]}")
-    fi
+    _merged+=("$@")
 }

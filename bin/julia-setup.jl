@@ -215,9 +215,9 @@ toml_path = resolve_packages_toml()
 @info "Loading Julia install lists from $toml_path"
 lists = load_julia_lists(toml_path)
 
+install_registries(lists.registries)
 install_packages(lists.packages)
 install_apps(lists.apps)
-install_registries(lists.registries)
 install_daemoniccabal(lists.daemon_url, lists.daemon_rev, lists.zig_version)
 
 # Force hard exit to avoid segfault during Julia cleanup (Julia 1.12 + JETLS issue)

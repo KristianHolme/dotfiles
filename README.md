@@ -110,7 +110,6 @@ project-area path on the server.
 
 | Script | Purpose |
 | --- | --- |
-| `dotfiles-ssh-tmux.sh` (`dst`) | Pick a host with gum, SSH in, attach/create tmux session. Starts a background ControlMaster first for hosts configured with one (2FA hosts). Machines with `login_node` in `hosts.toml` hop to that node so tmux is not lost on VIP round-robin. Syncs the local Omarchy theme to that host in the background (log: `~/.cache/dotfiles/remote-theme-sync.log`). |
 | `dotfiles-ssh-login.sh` | Open background ControlMasters (`ssh -fN`) for the 2FA hosts in `hosts.toml` `[defaults] ssh_masters` (uio jump host, saga, olivia, fox), skipping ones already up. Fain's `ssh://zadkiel`, theme sync, rsync and `rex-monitor` reuse them. `--pick` chooses the hosts in a gum menu first (`x` or tab toggle, ctrl+a toggle all). The Rex action `ssh_login` (Ctrl+Shift+L) runs it with `--pick --pause` in a floating pane on the focused session's host. |
 | `dotfiles-theme-sync-remote.sh` | Rsync the locally staged Omarchy theme (`~/.local/state/omarchy/current/theme`) to active SSH hosts (a host ControlMaster, or its ProxyJump jump host's master; rsync required on both sides, `--delete` so stale files like `light.mode` are removed). Applies replica hooks: btop, tmux (status + pane OSC), terminals, gum env, pi, claude, helix, opencode, neovim (`~/.config/nvim/lua/plugins/theme.lua` → staged `neovim.lua`). Hosts with `login_node` apply on that node (VIP rsync, hop for live tmux). Hosts that share a group push theme files once. No Omarchy clone on the remote. Also run from the `theme-set.d/remote-theme-sync` hook (background, log: `~/.cache/dotfiles/remote-theme-sync.log`). |
 | `dotfiles-rsync-ssh.sh` (`drs`) | With no arguments, choose Sync root or Free. Sync root: directories under `sync_root`. Pull (default): remote → `~/Code`. Push: `drs --push host`. Remote copy: `drs --remote source target path`. Arguments skip the menu and run sync root. Examples: `drs`, `drs fox DRL_Sphere`, `drs ml3`, `drs --push nam-shub-01`, `drs --remote fox ml3 DRL_Sphere/data`. Free: any files and directories into one chosen folder. |
@@ -127,7 +126,6 @@ project-area path on the server.
 | `dotfiles-compress-video.sh` | ffmpeg compression for web playback. |
 | `dotfiles-youtube-audio.sh` | yt-dlp audio download + LocalSend share. |
 | `dotfiles-cmd-ocr` | OCR a screen region (grim/slurp/tesseract), copy to clipboard. |
-| `dotfiles-scratch-nvim` | Floating terminal with nvim on a timestamped quicknote. |
 | `dotfiles-fix-browser-audio.sh` | Unmute/uncork PipeWire browser streams. |
 | `dotfiles-power-suspend.sh` | logind drop-in: power button suspends. |
 | `dotfiles-setup-zotero.sh` | Download Zotero plugins from GitHub releases (`packages.toml` `[zotero.plugins]`). |
