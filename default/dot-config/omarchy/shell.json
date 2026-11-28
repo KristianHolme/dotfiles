@@ -99,6 +99,9 @@
     },
     "position": "top"
   },
+  "dock": {
+    "tiling": false
+  },
   "idle": {
     "lock": 300,
     "screensaver": 150
