@@ -2,7 +2,7 @@
 #
 # Shared host inventory helpers backed by a single TOML file.
 # Sourced by dotfiles-mounts.sh, dotfiles-rsync-ssh.sh, dotfiles-copy-ssh.sh,
-# and dotfiles-ssh-tmux.sh:
+# dotfiles-ssh-login.sh, dotfiles-theme-sync-remote.sh and lib-install.sh:
 #   source "$(dirname "${BASH_SOURCE[0]}")/lib-hosts.sh"
 #
 # TOML is parsed once per shell via toml_to_json (go-yq) and queried with jq.
@@ -15,7 +15,6 @@
 #   [machines.<alias>]               # SSH alias as in ~/.ssh/config
 #   remote_path = "/home/..."        # optional; together with local_path => mountable
 #   local_path  = "/mnt/..."
-#   login_node  = "login-1"          # optional; dst hops here for a stable tmux host
 #   install_root = "/cluster/projects/..."  # optional; replica setup prefix (bin; rustup/juliaup/uv create their dirs)
 #
 #   [groups.<name>]                  # set of machines sharing a filesystem
@@ -118,16 +117,8 @@ hosts_ssh_masters() {
     jq -r '.defaults.ssh_masters // [] | .[]' <<<"$_HOSTS_JSON"
 }
 
-# Pinned login node for dst (empty if unset). Short name used for an intra-cluster hop.
-hosts_login_node() {
-    local alias="$1"
-    _hosts_ensure || return 1
-    jq -r --arg a "$alias" '.machines[$a].login_node // empty' <<<"$_HOSTS_JSON"
-}
-
 # Inventory alias for this machine. Empty if this host is not in hosts.toml.
-# Order: machine key, DNS label in the FQDN, login_node, then a unique remote_path.
-# The FQDN comes before login_node: fox and Saga both pin a node named login-1.
+# Order: machine key, DNS label in the FQDN, then a unique remote_path.
 # Saga and Olivia both use /cluster/home/kholme, so a shared home path is not an identity.
 hosts_local_machine_alias() {
     local host="" home="" alias="" fqdn=""
@@ -148,14 +139,6 @@ hosts_local_machine_alias() {
         | .key as $k
         | select($fqdn | test("(^|\\.)" + $k + "(\\.|$)"))
         | $k
-    ' <<<"$_HOSTS_JSON" | head -n1)"
-    if [[ -n "$alias" ]]; then
-        echo "$alias"
-        return 0
-    fi
-
-    alias="$(jq -r --arg h "$host" '
-        .machines // {} | to_entries[] | select(.value.login_node == $h) | .key
     ' <<<"$_HOSTS_JSON" | head -n1)"
     if [[ -n "$alias" ]]; then
         echo "$alias"

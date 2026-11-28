@@ -1,14 +1,10 @@
 # Single source of truth for machines, groups, and mountable filesystems.
-# Consumed by bin/dotfiles-mounts.sh, bin/dotfiles-rsync-ssh.sh, bin/dotfiles-copy-ssh.sh,
-# bin/dotfiles-ssh-tmux.sh and bin/dotfiles-theme-sync-remote.sh through bin/lib-hosts.sh.
+# Consumed through bin/lib-hosts.sh by the mount, rsync, ssh-login, theme-sync
+# and replica setup scripts.
 #
 # Jump hosts live in ~/.ssh/config (ProxyJump), not here. Every alias used
 # below must resolve via ssh on its own.
 #
-# Optional login_node: short name of a specific login node (e.g. login-1).
-# dst hops here so tmux is stable; theme sync applies live tmux/OSC here too.
-# Raw `ssh <alias>` still hits the VIP / round-robin hostname.
-
 [defaults]
 # 2FA hosts that dotfiles-ssh-login.sh opens a ControlMaster for (uio is the jump host).
 ssh_masters = ["uio", "saga", "olivia", "fox"]
@@ -36,7 +32,6 @@ local_path = "/mnt/kaspi"
 remote_path = "/cluster/home/kholme"
 local_path = "/mnt/saga"
 sync_root = "/cluster/projects/nn9886k/kholme/Code"
-login_node = "login-2"
 # Replica setup prefix (binaries, rustup/cargo, juliaup, uv tools). Home quota is 20 GiB.
 install_root = "/cluster/projects/nn9886k/kholme"
 
@@ -44,14 +39,11 @@ install_root = "/cluster/projects/nn9886k/kholme"
 remote_path = "/fp/homes01/u01/ec-kholme"
 local_path = "/mnt/fox"
 sync_root = "/fp/projects01/ec12/ec-kholme/Code"
-login_node = "login-1"
 
 [machines.olivia]
 remote_path = "/cluster/home/kholme"
 local_path = "/mnt/olivia"
 sync_root = "/cluster/projects/nn9886k/kholme/Code"
-# uan01–uan04 round-robin. Pin one so tmux stays on a single node.
-login_node = "uan02"
 install_root = "/cluster/projects/nn9886k/kholme"
 
 # ---- Groups: machines sharing a filesystem. mount_via picks the SSH alias. ----

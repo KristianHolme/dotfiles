@@ -168,68 +168,57 @@ _ssh_controlmaster_enabled() {
     esac
 }
 
-# PID of the live ControlMaster for alias $1, or empty.
-_ssh_controlmaster_pid() {
-    local out
-    out=$(ssh -O check "$1" </dev/null 2>&1) || return 1
-    echo "$out" | sed -n 's/^Master running (pid=\([0-9][0-9]*\)).*/\1/p' | head -n1
+# Jump hosts in alias $1's ProxyJump, one per line, without user or port.
+ssh_jump_hosts() {
+    local jumps j
+    jumps=$(ssh -G "$1" 2>/dev/null | awk '$1 == "proxyjump" { print $2; exit }')
+    [[ -n "$jumps" && "$jumps" != none ]] || return 0
+    IFS=',' read -ra jumps <<<"$jumps"
+    for j in "${jumps[@]}"; do
+        j="${j##*@}"
+        echo "${j%%:*}"
+    done
 }
 
-# True when the mux is our background `ssh -fN <host>` (not Cursor Remote-SSH).
-# Cursor's ControlPersist [mux] still holds ProxyJump stdio in the Cursor ssh
-# process; when that tunnel recycles, every multiplexed dst session dies.
-_ssh_dedicated_master_running() {
-    local host="$1" pid cmd
-    pid="$(_ssh_controlmaster_pid "$host")" || return 1
-    [[ -n "$pid" && -r "/proc/${pid}/cmdline" ]] || return 1
-    cmd=$(tr '\0' ' ' < "/proc/${pid}/cmdline")
-    case "$cmd" in
-    *"-fN ${host}"*) return 0 ;;
-    esac
-    return 1
+# True when alias $1 has a working ControlMaster. A master whose connection
+# died (network change, sleep) still answers -O check; only a command through
+# it shows that it is stale.
+ssh_master_alive() {
+    ssh -O check "$1" >/dev/null 2>&1 &&
+        timeout 10 ssh -o BatchMode=yes "$1" true >/dev/null 2>&1
 }
 
-# Start a background SSH ControlMaster when ~/.ssh/config enables multiplexing.
-# Establishes ProxyJump masters first so 2FA happens once, serially, with no race.
-# Requires a dedicated -fN master so Cursor Remote-SSH cannot own the socket.
-ensure_ssh_controlmaster() {
+# Lock held while ControlMasters start: overlapping logins send duplicate 2FA pushes.
+SSH_LOGIN_LOCK="${XDG_RUNTIME_DIR:-/tmp}/dotfiles-ssh-login.lock"
+
+# Start a background ControlMaster for alias $1 unless a working one exists.
+# Replaces a stale master. The caller holds SSH_LOGIN_LOCK.
+ssh_master_login() {
     local host="$1"
-    local skip_jumps="${2:-}"
-    local jumps jump j
+    ssh_master_alive "$host" && return 0
+    ssh -O exit "$host" >/dev/null 2>&1 || true
+    ssh -fN "$host"
+}
 
-    if [[ -z "$skip_jumps" ]]; then
-        jumps=$(ssh -G "$host" 2>/dev/null | awk '$1 == "proxyjump" { print $2; exit }')
-        if [[ -n "$jumps" ]]; then
-            IFS=',' read -ra jump <<< "$jumps"
-            for j in "${jump[@]}"; do
-                j="${j##*@}"
-                j="${j%%:*}"
-                [[ -n "$j" ]] || continue
-                ensure_ssh_controlmaster "$j" skip_jumps
-            done
-        fi
-    fi
+# Make sure alias $1 and its jump hosts have working ControlMasters, when
+# ~/.ssh/config enables multiplexing. Jump hosts go first, so 2FA happens
+# once per host, in order.
+ensure_ssh_controlmaster() {
+    (
+        flock -w 300 9 || true
+        _ensure_ssh_controlmaster_locked "$1"
+    ) 9>"$SSH_LOGIN_LOCK"
+}
 
+_ensure_ssh_controlmaster_locked() {
+    local host="$1" j
+    while IFS= read -r j; do
+        [[ -n "$j" ]] && _ensure_ssh_controlmaster_locked "$j"
+    done < <(ssh_jump_hosts "$host")
     _ssh_controlmaster_enabled "$host" || return 0
-
-    if _ssh_dedicated_master_running "$host"; then
-        return 0
-    fi
-
-    if ssh -O check "$host" >/dev/null 2>&1; then
-        echo "⚠️  Replacing non-dedicated SSH master for $host (e.g. Cursor Remote-SSH)..."
-        ssh -O stop "$host" >/dev/null 2>&1 || true
-        sleep 0.2
-    fi
-
-    echo "🔐 Starting background master connection for $host..."
-    echo "   (This will prompt for 2FA + password once)"
-    if ssh -CX -o ServerAliveInterval=30 -fN "$host"; then
-        echo "✅ Master connection established"
-    else
-        echo "⚠️  Failed to start master connection, continuing anyway..."
-    fi
-    echo
+    ssh_master_alive "$host" && return 0
+    log_info "$host: starting SSH master connection (may prompt for 2FA)"
+    ssh_master_login "$host" || log_warning "$host: could not start master connection; continuing"
 }
 
 # True when FLAG appears in the remaining args (e.g. stow_flags_include -D "${flags[@]}").

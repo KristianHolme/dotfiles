@@ -67,7 +67,7 @@ pick_hosts() {
 }
 
 # One login run at a time: overlapping runs send duplicate 2FA pushes.
-exec 9>"${XDG_RUNTIME_DIR:-/tmp}/dotfiles-ssh-login.lock"
+exec 9>"$SSH_LOGIN_LOCK"
 if ! flock -n 9; then
 	log_warning "Another ssh login is already running"
 	finish 1
@@ -91,18 +91,12 @@ fi
 while true; do
 	failed_hosts=()
 	for host in "${hosts[@]}"; do
-		if ssh -O check "$host" >/dev/null 2>&1; then
-			# A master whose connection died (network change, sleep) still
-			# answers -O check; only a command through it shows it is stale.
-			if timeout 10 ssh -o BatchMode=yes "$host" true >/dev/null 2>&1; then
-				log_info "$host: already logged in"
-				continue
-			fi
-			log_warning "$host: master is stale, logging in again"
-			ssh -O exit "$host" >/dev/null 2>&1
+		if ssh_master_alive "$host"; then
+			log_info "$host: already logged in"
+			continue
 		fi
 		log_info "$host: logging in"
-		if ssh -fN "$host"; then
+		if ssh_master_login "$host"; then
 			log_success "$host: logged in"
 		else
 			log_warning "$host: login failed"

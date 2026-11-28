@@ -1235,18 +1235,17 @@ marcos_bin_asset_globs() {
     esac
 }
 
-# Re-install one managed binary with name globs so gnu/musl and archive picks are non-interactive.
+# Install URL to PATH with the first asset glob that matches, so gnu/musl and
+# archive picks are non-interactive. bin's output is shown only for the match.
 marcos_bin_reinstall_with_libc_glob() {
-    local path="$1" url="$2"
-    local g cmd
-    cmd="$(basename "$path")"
+    local path="$1" url="$2" g out
     export_github_token_from_gh_if_needed
     while IFS= read -r g; do
-        [[ -n "$g" ]] || continue
-        if bin install -f -n "$g" "$url" "$path" </dev/null; then
+        if out=$(bin install -f -n "$g" "$url" "$path" </dev/null 2>&1); then
+            printf '%s\n' "$out" | tail -n 2
             return 0
         fi
-    done < <(marcos_bin_asset_globs "$cmd")
+    done < <(marcos_bin_asset_globs "$(basename "$path")")
     log_warning "No non-interactive asset match for $url -> $path"
     return 1
 }
@@ -1254,11 +1253,12 @@ marcos_bin_reinstall_with_libc_glob() {
 # Install CMD from SPEC (github.com/owner/repo) into $INSTALL_DIR with bin.
 # Skips a CMD that is already installed, unless it sits in $INSTALL_DIR
 # without being bin-managed (then bin takes it over, so --upgrade updates it).
-# ASSET_GLOB, when given, replaces the libc/arch globs.
+# ASSET_GLOB, when given, replaces the libc/arch globs. FORCE=1 always installs.
 marcos_bin_install_cmd() {
     local spec="$1" cmd="$2" glob="${3:-}"
     local dest="${INSTALL_DIR:-$HOME/.local/bin}/$cmd"
-    if tool_present "$cmd" && { [[ ! -e "$dest" ]] || marcos_bin_is_managed_at "$dest"; }; then
+    if [[ "${FORCE:-0}" != 1 ]] && tool_present "$cmd" &&
+        { [[ ! -e "$dest" ]] || marcos_bin_is_managed_at "$dest"; }; then
         log_info "$cmd already installed; skipping ($spec)"
         return 0
     fi
@@ -1290,10 +1290,12 @@ install_neovim() {
         repo=github.com/neovim/neovim-releases
     fi
     # Pre-bin layout: nvim -> nvim.appimage, downloaded by hand.
+    local force=0
     if [[ -L "$INSTALL_DIR/nvim" && "$(readlink "$INSTALL_DIR/nvim")" == *nvim.appimage ]]; then
         rm -f "$INSTALL_DIR/nvim" "$INSTALL_DIR/nvim.appimage"
+        force=1
     fi
-    marcos_bin_install_cmd "$repo" nvim "nvim-linux-${arch}.appimage"
+    FORCE=$force marcos_bin_install_cmd "$repo" nvim "nvim-linux-${arch}.appimage"
 }
 
 # yazi and ya come from the same release zip.

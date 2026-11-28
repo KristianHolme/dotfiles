@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 #
 # Push the already-rendered local Omarchy theme to SSH hosts reachable through
-# a live ControlMaster. Never opens a new 2FA session. Also used by dst on
-# connect for a single host.
+# a live ControlMaster. Never opens a new 2FA session.
 #
 # Usage:
 #   dotfiles-theme-sync-remote.sh              # all active hosts
@@ -25,12 +24,10 @@ to active SSH hosts from hosts.toml (or one host), then apply terminal/tmux
 hooks on the remote. Requires rsync on both sides; --delete removes stale
 theme files (e.g. light.mode). No Omarchy install is required on the replica.
 
-  --host ALIAS   Sync only this inventory alias (e.g. dst after connect)
+  --host ALIAS   Sync only this inventory alias
 
 Active = host ControlMaster up, or its jump host's (ProxyJump) master up.
 Never opens a new 2FA session.
-On hosts with login_node (e.g. saga), files rsync to shared home via the VIP
-and live tmux/OSC apply hops to that node — same pin dst uses.
 Skips backgrounds/preview.png. Applies btop, tmux (status + pane OSC),
 terminals, gum env, pi, claude, helix, opencode, and neovim when present.
 EOF
@@ -80,19 +77,13 @@ resolve_local_theme() {
 	return 1
 }
 
-# A host is reachable without a 2FA prompt when it has a ControlMaster, or
-# when its ProxyJump (or ProxyCommand) jump host has one.
+# A host is reachable without a 2FA prompt when it or its first jump host
+# has a ControlMaster.
 theme_sync_master_available() {
-	local host="$1" jump
-	if ssh -O check "$host" >/dev/null 2>&1; then
-		return 0
-	fi
-	jump="$(ssh -G "$host" 2>/dev/null | awk '
-		$1 == "proxyjump" { split($2, a, ","); print a[1]; exit }
-		$1 == "proxycommand" { print $NF; exit }')"
-	jump="${jump#*@}"
-	jump="${jump%%:*}"
-	[[ -n $jump && $jump != none ]] && ssh -O check "$jump" >/dev/null 2>&1
+	local jump
+	ssh -O check "$1" >/dev/null 2>&1 && return 0
+	jump="$(ssh_jump_hosts "$1" | head -n1)"
+	[[ -n $jump ]] && ssh -O check "$jump" >/dev/null 2>&1
 }
 
 # Print inventory hosts with a live ControlMaster (theirs or their jump
@@ -113,8 +104,6 @@ hosts_active_ssh() {
 
 # SSH options: never block on interactive MFA. A host or its jump must have a ControlMaster.
 _SSH_SYNC_OPTS=(-o BatchMode=yes -o ConnectTimeout=8 -o PreferredAuthentications=publickey -o RequestTTY=no)
-# Intra-cluster hop to hosts.toml login_node (no new 2FA; uses the VIP ControlMaster).
-_SSH_HOP_OPTS=(-o BatchMode=yes -o ConnectTimeout=8 -o RequestTTY=no)
 
 push_theme_files() {
 	local host="$1"
@@ -173,24 +162,13 @@ sync_host() {
 	fi
 
 	# Apply hooks from this machine so the remote need not have updated dotfiles yet.
-	# Theme files live on shared home (any login node). tmux/OSC must run where
-	# dst pinned the session (hosts.toml login_node), not on the VIP landing node.
-	local login_node
-	login_node="$(hosts_login_node "$host")"
-	local -a apply_cmd=("${_SSH_SYNC_OPTS[@]}" "$host")
-	if [[ -n "$login_node" ]]; then
-		log_info "Applying live tmux/terminal theme on $login_node (via $host)"
-		apply_cmd+=(ssh "${_SSH_HOP_OPTS[@]}" "$login_node")
-	fi
-	apply_cmd+=(bash -s)
-
-	if ! ssh "${apply_cmd[@]}" <<REMOTE
+	if ! ssh "${_SSH_SYNC_OPTS[@]}" "$host" bash -s <<REMOTE
 set -euo pipefail
 $(cat "$SCRIPT_DIR/lib-theme-replica.sh")
 apply_omarchy_theme_replica
 REMOTE
 	then
-		log_warning "Theme apply failed on $host${login_node:+ (hop $login_node)} (see remote stderr above)"
+		log_warning "Theme apply failed on $host (see remote stderr above)"
 		return 1
 	fi
 
