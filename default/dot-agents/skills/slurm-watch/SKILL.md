@@ -14,7 +14,8 @@ expected task has a result.
 
 The project's `AGENTS.md` (Slurm section) gives the launch command and its
 environment variables, the expected task IDs, the result and log paths, the
-errors to look for, and what counts as done. If it gives none, ask the user.
+errors to look for, what counts as done, and the post-run step. If it gives
+none, ask the user.
 
 ## Submit
 
@@ -37,9 +38,12 @@ names clusters. On each cluster:
 | Saga | `nn9886k` | `/cluster/projects/nn9886k/kholme` | `a100` (A100 80 GB, AMD hosts) | Notify partition `normal`. |
 | Fox | `ec12` | `/fp/projects01/ec12/ec-kholme` | `accel` (mixed GPU types) | The 10 TB project disk has been full: check free space first. |
 
-Write the watch state to a file in the project's git-ignored output folder:
-per cluster the job IDs, account, partition, resource flags, expected task
-IDs, result and log paths. Update it when jobs change.
+Write the watch state to a file in the project's git-ignored output folder.
+Its header holds the done criterion and the post-run step; below it, per
+cluster the exact launch command, job IDs, account, partition, resource
+flags, expected task IDs, result and log paths. Update it when jobs change.
+For a staged run (stage 2 continues stage 1), ask at submit time whether the
+next stage goes in when this one is done, and record the answer there.
 
 **Race:** when a copy of a task starts, cancel a pending copy on another
 cluster only when that copy, started now, could not finish first. Take a
@@ -60,9 +64,12 @@ passes all three:
 **After a good start:** arm one recurring check every 30 minutes before you
 reply, and tell the user what runs and when it stops. In Claude Code use
 `CronCreate` (fetch with ToolSearch) at an off-minute such as `7,37 * * * *`,
-with a prompt that names the state file. Elsewhere use the harness's
-scheduler; with none, say that monitoring ends with the session. Do not poll
-a cluster more often than every 30 s.
+with the short prompt `slurm-watch check <state file>`: the file, not the
+prompt, holds what to check and what to do when done. Elsewhere use the
+harness's scheduler; with none, say that monitoring ends with the session.
+Do not poll a cluster more often than every 30 s. When the project has a
+daemon that writes a status file (`AGENTS.md` names it), read that file at
+each check instead of querying every cluster.
 
 At each check:
 
@@ -98,5 +105,7 @@ a failure, a relaunch, and completion:
 curl -sS -H "Title: <short>" -d "<one-line body>" "https://ntfy.sh/$(cat .secrets/NTFY_TOPIC)"
 ```
 
-Done when every expected task has its result. Notify, stop the recurring
-check, and confirm no copy of the run remains queued on any cluster.
+Done when every expected task has its result. Stop the recurring check and
+confirm no copy of the run remains queued on any cluster. Then do the
+post-run step without asking (for a staged run, also submit the next stage
+if the state file says so), and send one notice with the headline result.
