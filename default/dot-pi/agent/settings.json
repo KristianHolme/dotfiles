@@ -1,7 +1,7 @@
 {
   "collapseChangelog": true,
   "quietStartup": true,
-  "lastChangelogVersion": "1.6.0",
+  "lastChangelogVersion": "1.7.0",
   "defaultTools": [
     "+codemode"
   ],
@@ -11,10 +11,14 @@
   "defaultThinkingLevel": "high",
   "enabledModels": [
     "gpt-uio/gpt-5.4",
+    "gpt-uio/gpt-5",
+    "gpt-uio/gpt-5-mini",
+    "gpt-uio/gpt-6-luna",
+    "gpt-uio/gpt-6.1-sol",
+    "gpt-uio/gpt-6.1-terra",
     "gpt-uio/moonshotai/Kimi-K2.6",
     "gpt-uio/Qwen/Qwen3.8-27B-FP8",
     "gpt-uio/Inferact/GLM-5.3-NVFP4",
-    "openrouter/openai/gpt-6.1-sol",
     "openrouter/google/gemini-4-neon",
     "anthropic/claude-haiku-5-5",
     "anthropic/claude-opus-5-5",
