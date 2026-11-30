@@ -100,7 +100,8 @@
     "position": "top"
   },
   "dock": {
-    "tiling": false
+    "tiling": false,
+    "visibility": "off"
   },
   "idle": {
     "lock": 300,
