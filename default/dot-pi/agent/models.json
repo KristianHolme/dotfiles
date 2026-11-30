@@ -5,8 +5,7 @@
       "api": "openai-completions",
       "apiKey": "$GPT_UIO_API_KEY",
       "compat": {
-        "maxTokensField": "max_completion_tokens",
-        "supportsReasoningEffort": true
+        "maxTokensField": "max_completion_tokens"
       },
       "models": [
         {
@@ -20,6 +19,7 @@
         {
           "id": "gpt-5",
           "name": "GPT-5",
+          "api": "openai-responses",
           "reasoning": true,
           "contextWindow": 200000,
           "maxTokens": 32768,
@@ -29,6 +29,7 @@
         {
           "id": "gpt-5-mini",
           "name": "GPT-5 Mini",
+          "api": "openai-responses",
           "reasoning": true,
           "contextWindow": 200000,
           "maxTokens": 32768,
@@ -38,6 +39,7 @@
         {
           "id": "gpt-6-luna",
           "name": "GPT-6 Luna",
+          "api": "openai-responses",
           "reasoning": true,
           "contextWindow": 200000,
           "maxTokens": 32768,
@@ -47,6 +49,7 @@
         {
           "id": "gpt-6.1-sol",
           "name": "GPT-6.1 Sol",
+          "api": "openai-responses",
           "reasoning": true,
           "contextWindow": 200000,
           "maxTokens": 32768,
@@ -56,6 +59,7 @@
         {
           "id": "gpt-6.1-terra",
           "name": "GPT-6.1 Terra",
+          "api": "openai-responses",
           "reasoning": true,
           "contextWindow": 200000,
           "maxTokens": 32768,
