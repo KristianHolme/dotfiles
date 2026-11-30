@@ -3,7 +3,7 @@ name: zotero-cli
 description: Read and write a Zotero library from the shell with the `zotero-cli` command - search papers by keyword or meaning, read PDF full text and page ranges, get and set metadata, manage collections, tags, notes and annotations, add items by DOI/URL/ISBN, and export bibliographies. Use whenever the user asks about their Zotero library, references, citations, papers they have saved, or their reading notes.
 metadata:
   upstream: zotero-mcp install-skill
-  last_refreshed: "2026-11-23"
+  last_refreshed: "2026-11-30"
   refresh_interval_days: "30"
 ---
 
@@ -15,7 +15,7 @@ metadata:
 ## Upstream refresh reminder
 
 Once per session when this skill loads: if today is **30 or more days** after
-`metadata.last_refreshed` (currently `2026-11-23`), remind the user once that
+`metadata.last_refreshed` (currently `2026-11-30`), remind the user once that
 the vendored skill may be stale, and offer to refresh:
 
 1. `tmp=$(mktemp -d) && zotero-mcp install-skill --target agents --root "$tmp" --force`
@@ -199,7 +199,8 @@ To annotate, plan everything, check it, then write it in one run:
 
 1. `zotero-cli --json layout ATTACHMENT_KEY` lists figure, table and
    equation boxes with their captions and a paste-ready `rect_arg`;
-   `--panels` adds a box per panel letter (A, B, C ...) when the text has them.
+   `--panels` adds a box per panel letter (A, B, C ...) when the text has them;
+   check `low` ones by eye (an L-shaped panel or ink cut at a neighbour).
 2. Write one JSON object per line: `{"page": 4, "text": "exact words",
    "comment": "...", "color": "yellow"}` for a highlight (add
    `"underline": true` to underline instead), or
@@ -208,8 +209,10 @@ To annotate, plan everything, check it, then write it in one run:
    centered on a point (its text is the comment). Copy
    highlight text exactly from `read`; it is searched for on that page and
    two pages either side. A miss lists the nearest `candidates`.
-   `"rect": "auto"` with `"near": "x,y,w,h"` fits the nearest panel or figure
-   (a fallback to your hint is printed).
+   `"rect": "auto"` with `"near": "x,y,w,h"` tightens the hint to the panel or
+   figure under it, moving no edge more than 0.03 and never into another
+   entry's box; a snap that would go further keeps your hint (printed as
+   `kept hint, snap too large`).
 3. `zotero-cli annotations batch --attachment-key ATTACHMENT_KEY --file plan.jsonl --dry-run`
    shows the words each highlight would cover. Fix every miss. `--render DIR`
    also draws the plan as it would be stored; look at the PNGs.
@@ -221,6 +224,10 @@ first 40 characters of comment). Check what is stored with `annotations preview
 --attachment-key K --out DIR` (PNGs of the real boxes) and `annotations list
 --positions` (stored `rect`s). Fix an area box in place, same key:
 `annotations update KEY --rect x,y,w,h` (or `--page N`).
+Zotero draws an area box's sidebar thumbnail only when something asks for it
+(the reader, or `annotations list`). If thumbnails stay missing and the CLI
+warns that Zotero failed to render one, restart Zotero; the boxes themselves
+are stored correctly.
 
 Colors take Zotero's names: yellow, red, green, blue, purple, magenta,
 orange, gray.

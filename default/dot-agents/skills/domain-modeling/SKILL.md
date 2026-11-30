@@ -3,7 +3,7 @@ name: domain-modeling
 description: Build and sharpen a project's domain model. Use when discussing codebase terminology, writing or editing a GLOSSARY.md, or recording or editing an ADR.
 metadata:
   upstream: https://github.com/mattpocock/skills/tree/main/skills/engineering/domain-modeling
-  last_refreshed: "2026-10-19"
+  last_refreshed: "2026-11-30"
   refresh_interval_days: "14"
 ---
 
