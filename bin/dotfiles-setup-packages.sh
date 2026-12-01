@@ -179,28 +179,6 @@ setup_television() {
     tv update-channels || log_warning "tv update-channels failed (non-critical)"
 }
 
-setup_github_cli_extensions() {
-    if ! command -v gh >/dev/null 2>&1; then
-        log_warning "gh not on PATH; skipping GitHub CLI extensions"
-        return 0
-    fi
-
-    if ! gh auth status -h github.com >/dev/null 2>&1; then
-        log_info "gh not authenticated for github.com; run 'gh auth login' for full API access (extensions can still be installed)"
-    fi
-
-    local ext
-    while IFS= read -r ext; do
-        [[ -z "${ext// /}" ]] && continue
-        if gh extension list 2>/dev/null | grep -qF "$ext"; then
-            log_info "gh extension already installed: $ext"
-        else
-            log_info "Installing gh extension: $ext"
-            gh extension install "$ext" || log_warning "Failed to install gh extension: $ext (non-critical)"
-        fi
-    done < <(packages_list .gh.extensions)
-}
-
 # Single source of truth: menu label and bash function name gum returns (label:function).
 # Order here is the safe execution order; gum selection order is ignored.
 SETUP_STEPS=(

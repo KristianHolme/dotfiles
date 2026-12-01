@@ -13,6 +13,7 @@ set -Eeuo pipefail
 # - GNU stow: built from source into ~/.local (not available via bin).
 # - Neovim AppImage via bin, glibc-aware repo (neovim vs neovim-releases).
 # - juliaup (curl); optional Cursor CLI (gum confirm → official curl installer).
+# - gh extensions from packages.toml [gh].extensions (gh extension install).
 # - uv tool install for Python CLIs (packages.toml [uv.replica].install, e.g. trash-cli/trash-list).
 # - Optional (--zotero, or zotero-cli already on PATH): zotero-mcp-server → zotero-cli from
 #   [uv.replica].zotero, configured for the Zotero Web API using ZOTERO_API_KEY +
@@ -194,7 +195,8 @@ Authentication: after gh is available (preinstalled or via bin), set GITHUB_AUTH
 scopes) or run gh auth login so the token is exported for bin and curl API calls.
 
 After juliaup, if gum is available, asks via gum confirm whether to install Cursor CLI.
-Installs cargo crates and Yazi plugins (ya pkg) after bin tools.
+Installs gh extensions ([gh].extensions), cargo crates and Yazi plugins (ya pkg)
+after bin tools.
 
   --zotero        Install zotero-cli (via uv) and configure it for the Zotero
                   Web API. Off by default; runs anyway when zotero-cli is
@@ -304,6 +306,7 @@ EOF
     if dotfiles_setup_upgrade_enabled; then
         marcos_bin_update_managed
     fi
+    setup_github_cli_extensions
     setup_uv_replica_tools || log_warning "uv tool setup failed; continuing"
     if [[ "$setup_zotero" == "1" ]] || command -v zotero-cli >/dev/null 2>&1; then
         setup_zotero_mcp_cli web || log_warning "zotero-cli setup failed; continuing"

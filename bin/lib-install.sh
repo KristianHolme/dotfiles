@@ -791,6 +791,28 @@ setup_zotero_mcp_cli() {
 
 # Install the plugins pinned in ~/.config/yazi/package.toml (tracked in the
 # repo); --upgrade moves them to their latest revisions.
+setup_github_cli_extensions() {
+    if ! command -v gh >/dev/null 2>&1; then
+        log_warning "gh not on PATH; skipping GitHub CLI extensions"
+        return 0
+    fi
+
+    if ! gh auth status -h github.com >/dev/null 2>&1; then
+        log_info "gh not authenticated for github.com; run 'gh auth login' for full API access (extensions can still be installed)"
+    fi
+
+    local ext
+    while IFS= read -r ext; do
+        [[ -z "${ext// /}" ]] && continue
+        if gh extension list 2>/dev/null | grep -qF "$ext"; then
+            log_info "gh extension already installed: $ext"
+        else
+            log_info "Installing gh extension: $ext"
+            gh extension install "$ext" || log_warning "Failed to install gh extension: $ext (non-critical)"
+        fi
+    done < <(packages_list .gh.extensions)
+}
+
 setup_yazi_plugins() {
     if ! command -v mdv >/dev/null 2>&1; then
         log_warning "mdv not on PATH (install cargo crates first); mdv-previewer will not work"
