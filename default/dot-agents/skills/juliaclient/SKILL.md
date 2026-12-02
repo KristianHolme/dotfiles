@@ -16,8 +16,10 @@ many Julia calls per task; default to `juliaclient` for all of them. See
 
 Use `julia` when the process itself is the thing under test or control:
 
-- precompile, `Pkg.instantiate`/`add`/`update`/`test`, or any call that must
-  start from a clean process and clean depot state
+- precompile, `Pkg.instantiate`/`add`/`update`/`test`, a full `runtests.jl`,
+  or any call that must start from a clean process and clean depot state.
+  To iterate on one test file, use `juliaclient --project=test -e
+  'using Test; include("test_x.jl")'`: each rerun skips the package load.
 - per-process settings: `--threads`, `--check-bounds`, `--sysimage`
 - jobs launched through `sbatch` or `nohup` on a host without a working daemon
 - `juliaclient` fails: exit 132, "daemon not running", or a connection error
@@ -30,7 +32,10 @@ juliaclient -e 'println(1+1)'   # prints 2 when it works
 
 If that fails, run `julia` for the rest of the task. The daemon runs per host
 (`systemctl --user is-active julia-daemon`); `systemctl --user start
-julia-daemon` starts it. An exit 132 means the executables use CPU instructions
+julia-daemon` starts it. `Could not run a Julia worker (EndOfStream)` means
+the conductor predates a rebuild: when `juliaclient --status` shows no clients,
+run `systemctl --user daemon-reload && systemctl --user restart julia-daemon`
+and check again. An exit 132 means the executables use CPU instructions
 this host lacks; see [references/install.md](references/install.md).
 
 ## GPU (CUDA projects)

@@ -30,3 +30,17 @@ Read when installing, rebuilding, or debugging the daemon executables.
   dies with `Illegal instruction` (exit 132) on abacus-as and abacus-min, which lack
   it. Single machines leave it unset. Check a build with
   `objdump -d <exe> | grep -c -E 'zmm|%k[0-7]'`; the count is 0.
+- After every install or rebuild, restart the daemon on every host that shares
+  the home. A conductor started before the rebuild keeps the old protocol, and
+  every call on that host fails with `Could not run a Julia worker (EndOfStream)`
+  (`ProtocolMismatch` in `journalctl --user -u julia-daemon`). On the UiO shared
+  home the hosts are zadkiel, nam-shub-01, nam-shub-02, abacus-min, abacus-as:
+
+      for h in zadkiel nam-shub-01 nam-shub-02 abacus-min abacus-as; do
+        ssh -n $h 'systemctl --user daemon-reload && systemctl --user restart julia-daemon' < /dev/null
+      done
+
+  The restart kills that host's workers, so first check `juliaclient --status`
+  on each host for attached clients. Done when
+  `juliaclient -e 'println(1+1)'` prints 2 on every host (the first call after
+  a restart can fail while the conductor starts; repeat it).
