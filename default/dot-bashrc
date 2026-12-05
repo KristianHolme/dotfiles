@@ -106,6 +106,19 @@ if [[ -z "${SSH_AUTH_SOCK:-}" && -n "${XDG_RUNTIME_DIR:-}" && -S "$XDG_RUNTIME_D
     export SSH_AUTH_SOCK="$XDG_RUNTIME_DIR/ssh-agent.socket"
 fi
 
+# Desktop display env: persistent user services (e.g. rex-user.service at
+# default.target) start before the compositor exports these to systemd --user.
+if [[ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" && -z "${SSH_CONNECTION:-}${SSH_TTY:-}" ]] && command -v systemctl &>/dev/null; then
+    while IFS='=' read -r _k _v; do
+        case "$_k" in
+            DISPLAY|WAYLAND_DISPLAY|HYPRLAND_INSTANCE_SIGNATURE)
+                [[ -z "${!_k:-}" && -n "$_v" ]] && export "$_k=$_v"
+                ;;
+        esac
+    done < <(systemctl --user show-environment 2>/dev/null)
+    unset _k _v
+fi
+
 # Auto-add SSH key if agent is running and key isn't already loaded
 if [[ -n "$SSH_AUTH_SOCK" ]] && command -v ssh-add &>/dev/null; then
     KEY_FILE="$HOME/.ssh/id_ed25519"
