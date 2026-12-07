@@ -41,6 +41,7 @@ for arg in "$@"; do
 done
 
 finish() {
+	exec 9>&-
 	if ((pause)); then
 		read -rsn1 -p "Press any key to close"
 		echo

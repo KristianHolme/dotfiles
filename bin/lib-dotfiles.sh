@@ -197,15 +197,31 @@ ssh_master_login() {
     local host="$1"
     ssh_master_alive "$host" && return 0
     ssh -O exit "$host" >/dev/null 2>&1 || true
-    ssh -fN "$host"
+    ssh -fN "$host" 9>&-
+}
+
+# True when alias $1 and its jump hosts already have working ControlMasters
+# (or do not enable ControlMaster).
+_ssh_controlmaster_ready() {
+    local host="$1" j
+    while IFS= read -r j; do
+        [[ -n "$j" ]] || continue
+        _ssh_controlmaster_ready "$j" || return 1
+    done < <(ssh_jump_hosts "$host")
+    _ssh_controlmaster_enabled "$host" || return 0
+    ssh_master_alive "$host"
 }
 
 # Make sure alias $1 and its jump hosts have working ControlMasters, when
 # ~/.ssh/config enables multiplexing. Jump hosts go first, so 2FA happens
 # once per host, in order.
 ensure_ssh_controlmaster() {
+    _ssh_controlmaster_ready "$1" && return 0
     (
-        flock -w 300 9 || true
+        if ! flock -n 9; then
+            log_info "$1: waiting for SSH login lock ($SSH_LOGIN_LOCK)"
+            flock -w 300 9 || true
+        fi
         _ensure_ssh_controlmaster_locked "$1"
     ) 9>"$SSH_LOGIN_LOCK"
 }
