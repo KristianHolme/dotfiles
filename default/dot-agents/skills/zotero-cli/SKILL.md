@@ -20,7 +20,8 @@ the vendored skill may be stale, and offer to refresh:
 
 1. `tmp=$(mktemp -d) && zotero-mcp install-skill --target agents --root "$tmp" --force`
 2. Copy `"$tmp/.agents/skills/zotero-cli/"{SKILL.md,reference.md}` over this skill dir
-3. Re-apply the short vendoring note + this reminder block; set `last_refreshed` to today
+3. Re-apply the short vendoring note + this reminder block + the local fix in "Paging"
+   (drop it if `get collection-items` now returns all `data.count` items); set `last_refreshed` to today
 
 Do not refresh without asking. If the interval has not elapsed, say nothing about updates.
 
@@ -135,7 +136,11 @@ the next offset:
 zotero-cli --json get collection-items QS7TQPPA --limit 100 --offset 100
 ```
 
-Keep going until `data.count` is less than `--limit`.
+`data.count` is the collection's total. Keep paging until you hold that many
+items. If a page comes back short while you still hold fewer than `data.count`,
+the listing is incomplete (local fix, see vendoring note): read the collection
+from the SQLite file (`ZOTERO_DB_PATH`, default `~/Zotero/zotero.sqlite`),
+opened with `?mode=ro&immutable=1`, via `collections` and `collectionItems`.
 
 ## Writing
 
