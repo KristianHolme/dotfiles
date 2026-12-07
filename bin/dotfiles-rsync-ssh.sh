@@ -16,11 +16,69 @@ SYNC_REMOTE=false
 SOURCE_HOST=""
 TARGET_HOST=""
 TARGET_REMOTE_BASE=""
-DELETE_FILES=true
+DELETE_MODE=""
+DELETE_FILES=false
+AUTO_YES=false
+PLOTS_UIO=false
 CLI_HOST=""
 CLI_TARGET=""
 CLI_SUBPATH=""
+CLI_DIRS=()
 POSITIONAL=()
+REPLAY_CMD=""
+REPLAY_PRINTED=false
+staging_root=""
+
+replay_cmd_base() {
+    if [[ "${USER:-}" == "kristian" ]]; then
+        printf '%s\n' "drs"
+    else
+        printf '%s\n' "dotfiles-rsync-ssh.sh"
+    fi
+}
+
+print_replay_cmd() {
+    if [[ -n "${REPLAY_CMD:-}" && "$REPLAY_PRINTED" != true ]]; then
+        REPLAY_PRINTED=true
+        echo
+        echo "🔁 Repeat directly:"
+        printf '%s\n' "$REPLAY_CMD"
+    fi
+}
+
+cleanup() {
+    if [[ -n "${staging_root:-}" ]]; then
+        rm -rf "$staging_root"
+    fi
+    print_replay_cmd
+}
+trap cleanup EXIT
+
+build_replay_cmd() {
+    local -a cmd=("$(replay_cmd_base)")
+    local dir
+
+    if [[ "$SYNC_REMOTE" == true ]]; then
+        cmd+=(--remote "$SOURCE_HOST" "$TARGET_HOST")
+    elif [[ "$SYNC_PUSH" == true ]]; then
+        cmd+=(--push "$SOURCE_HOST")
+    else
+        cmd+=("$SOURCE_HOST")
+    fi
+
+    for dir in "${FILTERED_DIRECTORIES[@]}"; do
+        cmd+=(--dir "$dir")
+    done
+
+    if [[ "$DELETE_FILES" == true ]]; then
+        cmd+=(--delete)
+    else
+        cmd+=(--no-delete)
+    fi
+    cmd+=(--yes)
+
+    dotfiles_format_cmd "${cmd[@]}"
+}
 
 normalize_subpath() {
     local path="$1"
@@ -44,6 +102,7 @@ parse_host_path_arg() {
 }
 
 select_host_interactive() {
+    ensure_cmd gum
     local first_level_options=() selected_first group_name selected_host
 
     while IFS= read -r group; do
@@ -89,6 +148,7 @@ select_host_interactive() {
 }
 
 select_target_host_interactive() {
+    ensure_cmd gum
     local machines=() selected_host
 
     while IFS= read -r machine; do
@@ -305,10 +365,12 @@ select_directories() {
     local mount_local_base="" remote_cache_file="" remote_cmd="" ssh_status=0
 
     if [[ "$SYNC_PUSH" == true && "$SYNC_REMOTE" != true ]]; then
+        ensure_cmd yazi
         mapfile -t FILTERED_DIRECTORIES < <("$choose_script" "$LOCAL_BASE" "$anchor_rel")
     else
         mount_local_base="$(mount_local_base_for_remote || true)"
         if [[ -n "$mount_local_base" ]]; then
+            ensure_cmd yazi
             mapfile -t FILTERED_DIRECTORIES < <("$choose_script" "$mount_local_base" "$anchor_rel")
         else
             ensure_ssh_controlmaster "$SOURCE_HOST"
@@ -394,16 +456,26 @@ EOF
 # Pull <project>/plots from the uio-math group (via its mount_via host) into the
 # local sync root. Merge mode: local files missing on the server are kept.
 pull_plots_uio() {
-    local group="uio-math" local_root project host context remote_base
+    local project="${1:-}" group="uio-math" local_root host context remote_base
     local_root="$(hosts_expand_path "$(hosts_sync_root_default_local)")"
 
-    project=$(find "$local_root" -mindepth 1 -maxdepth 1 -type d -not -name '.*' -printf '%f\n' | sort |
-        gum filter --header "🔍 Choose a project in $local_root:" \
-            --placeholder "Type to search..." \
-            --prompt "❯ ") || exit 0
     if [[ -z "$project" ]]; then
-        echo "❌ No selection made. Exiting."
-        exit 0
+        ensure_cmd gum
+        project=$(find "$local_root" -mindepth 1 -maxdepth 1 -type d -not -name '.*' -printf '%f\n' | sort |
+            gum filter --header "🔍 Choose a project in $local_root:" \
+                --placeholder "Type to search..." \
+                --prompt "❯ ") || exit 0
+        if [[ -z "$project" ]]; then
+            echo "❌ No selection made. Exiting."
+            exit 0
+        fi
+    else
+        project="${project#./}"
+        project="${project%/}"
+        if [[ -z "$project" || "$project" == */* || "$project" == *..* || "$project" == .* ]]; then
+            echo "❌ Invalid project name: $1" >&2
+            exit 1
+        fi
     fi
 
     host="$(hosts_filesystem_host "$group")" || exit 1
@@ -417,15 +489,43 @@ pull_plots_uio() {
         echo "⚠️  $host has no $project/plots"
         exit 1
     fi
+    REPLAY_CMD="$(dotfiles_format_cmd "$(replay_cmd_base)" --plots-uio "$project")"
     mkdir -p "$local_root/$project/plots"
     rsync -az --info=progress2 --no-inc-recursive \
         "$host:$remote_base/$project/plots/" "$local_root/$project/plots/"
     echo
     echo "🎉 Plots synced to: $local_root/$project/plots"
+    print_replay_cmd
 }
+
+if [[ "${1:-}" == "--free" ]]; then
+    shift
+    DOTFILES_RSYNC_REPLAY_BASE="$(replay_cmd_base)" exec "$SCRIPT_DIR/dotfiles-copy-ssh.sh" "$@"
+fi
 
 while [[ $# -gt 0 ]]; do
     case $1 in
+    --free)
+        echo "❌ --free must be the first option and cannot be combined with sync-root options." >&2
+        exit 1
+        ;;
+    --plots-uio)
+        PLOTS_UIO=true
+        shift
+        ;;
+    --dir)
+        if [[ $# -lt 2 || -z "$2" ]]; then
+            echo "❌ --dir requires a non-empty directory path." >&2
+            exit 1
+        fi
+        dir_arg="$(normalize_subpath "$2")"
+        if [[ -z "$dir_arg" ]]; then
+            echo "❌ Invalid --dir path: $2" >&2
+            exit 1
+        fi
+        CLI_DIRS+=("$dir_arg")
+        shift 2
+        ;;
     --remote)
         SYNC_REMOTE=true
         shift
@@ -434,13 +534,31 @@ while [[ $# -gt 0 ]]; do
         SYNC_PUSH=true
         shift
         ;;
+    --delete)
+        if [[ "$DELETE_MODE" == "no-delete" ]]; then
+            echo "❌ --delete and --no-delete cannot be used together." >&2
+            exit 1
+        fi
+        DELETE_MODE="delete"
+        shift
+        ;;
     --no-delete)
-        DELETE_FILES=false
+        if [[ "$DELETE_MODE" == "delete" ]]; then
+            echo "❌ --delete and --no-delete cannot be used together." >&2
+            exit 1
+        fi
+        DELETE_MODE="no-delete"
+        shift
+        ;;
+    -y | --yes)
+        AUTO_YES=true
         shift
         ;;
     -h | --help)
         echo "Usage: $0 [host] [browse-path] [options]"
         echo "       $0 --remote [source] [target] [browse-path] [options]"
+        echo "       $0 --plots-uio [project]"
+        echo "       $0 --free [source] [target] [options]"
         echo
         echo "With no arguments, choose Sync root, Free, or plots-uio."
         echo "Sync root copies directories under hosts.toml sync_root (local ~/Code)."
@@ -454,7 +572,12 @@ while [[ $# -gt 0 ]]; do
         echo "Options:"
         echo "  --push               Browse local sync root and push selected folders to remote"
         echo "  --remote             Browse source host and copy selected folders to target host"
+        echo "  --dir <path>         Sync this relative directory directly without yazi (repeatable)"
+        echo "  --delete             Delete extra files in destination to match source"
         echo "  --no-delete          Do not delete files in destination missing on source"
+        echo "  -y, --yes            Skip size summary and confirmation prompts (merge mode unless --delete)"
+        echo "  --plots-uio [proj]   Pull <proj>/plots from uio-math (omit proj to pick interactively)"
+        echo "  --free [args...]     Run Free copy mode (passes remaining arguments to dotfiles-copy-ssh.sh)"
         echo "  -h, --help           Show this help message"
         echo
         echo "Examples:"
@@ -462,10 +585,13 @@ while [[ $# -gt 0 ]]; do
         echo "  $0 DRL_Sphere"
         echo "  $0 fox DRL_Sphere"
         echo "  $0 fox:DRL_Sphere"
+        echo "  $0 fox --dir DRL_Sphere --no-delete --yes"
         echo "  $0 --push nam-shub-01"
         echo "  $0 --push fox DRL_Sphere"
         echo "  $0 --remote fox ml3 DRL_Sphere/data"
         echo "  $0 --remote DRL_Sphere"
+        echo "  $0 --plots-uio DRL_Sphere"
+        echo "  $0 --free fox local --path /path/on/fox --dest /local/dest --yes"
         exit 0
         ;;
     -*)
@@ -485,10 +611,24 @@ if [[ "$SYNC_REMOTE" == true && "$SYNC_PUSH" == true ]]; then
     exit 1
 fi
 
-ensure_cmd gum yazi
+ensure_cmd rsync
+
+if [[ "$PLOTS_UIO" == true ]]; then
+    if [[ "$SYNC_REMOTE" == true || "$SYNC_PUSH" == true || -n "$DELETE_MODE" || ${#CLI_DIRS[@]} -gt 0 ]]; then
+        echo "❌ --plots-uio cannot be combined with sync-root options." >&2
+        exit 1
+    fi
+    if [[ ${#POSITIONAL[@]} -gt 1 ]]; then
+        echo "❌ --plots-uio accepts at most one project name." >&2
+        exit 1
+    fi
+    pull_plots_uio "${POSITIONAL[0]:-}"
+    exit 0
+fi
 
 # Flags and positionals select sync root. With no arguments, choose the mode.
-if [[ "$SYNC_REMOTE" == false && "$SYNC_PUSH" == false && "$DELETE_FILES" == true && ${#POSITIONAL[@]} -eq 0 ]]; then
+if [[ "$SYNC_REMOTE" == false && "$SYNC_PUSH" == false && "$PLOTS_UIO" == false && -z "$DELETE_MODE" && "$AUTO_YES" == false && ${#CLI_DIRS[@]} -eq 0 && ${#POSITIONAL[@]} -eq 0 ]]; then
+    ensure_cmd gum
     copy_mode=$(gum choose --header "Choose copy mode" \
         "Sync root" \
         "Free" \
@@ -498,7 +638,7 @@ if [[ "$SYNC_REMOTE" == false && "$SYNC_PUSH" == false && "$DELETE_FILES" == tru
         exit 0
     fi
     if [[ "$copy_mode" == "Free" ]]; then
-        exec "$SCRIPT_DIR/dotfiles-copy-ssh.sh"
+        DOTFILES_RSYNC_REPLAY_BASE="$(replay_cmd_base)" exec "$SCRIPT_DIR/dotfiles-copy-ssh.sh"
     fi
     if [[ "$copy_mode" == "plots-uio" ]]; then
         pull_plots_uio
@@ -511,9 +651,17 @@ declare -A DIR_SIZES
 
 if [[ "$SYNC_REMOTE" == true ]]; then
     parse_remote_positionals
+    if [[ ${#CLI_DIRS[@]} -gt 0 && -n "$CLI_SUBPATH" ]]; then
+        echo "❌ Cannot combine browse-path with --dir." >&2
+        exit 1
+    fi
     resolve_remote_hosts
 else
     parse_positionals
+    if [[ ${#CLI_DIRS[@]} -gt 0 && -n "$CLI_SUBPATH" ]]; then
+        echo "❌ Cannot combine browse-path with --dir." >&2
+        exit 1
+    fi
 
     if [[ -n "$CLI_HOST" ]]; then
         SOURCE_HOST="$CLI_HOST"
@@ -528,90 +676,112 @@ else
 
     resolve_host_context
 fi
-select_directories "$CLI_SUBPATH"
+if [[ ${#CLI_DIRS[@]} -gt 0 ]]; then
+    FILTERED_DIRECTORIES=("${CLI_DIRS[@]}")
+else
+    select_directories "$CLI_SUBPATH"
+fi
 validate_filtered_directories
 
 ensure_ssh_controlmaster "$SOURCE_HOST"
 if [[ "$SYNC_REMOTE" == true ]]; then
     ensure_ssh_controlmaster "$TARGET_HOST"
 fi
-fetch_directory_sizes
 
-echo
-echo "📦 Selected directories:"
-for directory in "${FILTERED_DIRECTORIES[@]}"; do
-    dir_size="${DIR_SIZES[$directory]:-?}"
-    echo "   $directory ($dir_size)"
-done
-echo
-if [[ "$SYNC_REMOTE" == true ]]; then
-    echo "📍 Source host: $SOURCE_HOST"
-    echo "📍 Target host: $TARGET_HOST"
-elif [[ "$SYNC_PUSH" == true ]]; then
-    echo "📍 Remote host: $SOURCE_HOST"
-else
-    echo "📍 Source host: $SOURCE_HOST"
-fi
-if [[ "$SYNC_REMOTE" == true ]]; then
-    echo "📍 Source base: $REMOTE_BASE"
-    echo "📍 Target base: $TARGET_REMOTE_BASE"
-elif [[ "$SYNC_PUSH" == true ]]; then
-    echo "📍 Remote base: $REMOTE_BASE"
-    echo "📍 Local base: $LOCAL_BASE"
-else
-    echo "📍 Remote base: $REMOTE_BASE"
-    echo "📍 Local base: $LOCAL_BASE"
-fi
-if [[ "$SYNC_REMOTE" == true ]]; then
-    echo "📍 Direction: remote → remote"
-elif [[ "$SYNC_PUSH" == true ]]; then
-    echo "📍 Direction: push (local → remote)"
-else
-    echo "📍 Direction: pull (remote → local)"
-fi
-if [[ "$DELETE_FILES" == false ]]; then
-    echo "⚠️  Merge mode: files will not be deleted"
-fi
-echo
+if [[ "$AUTO_YES" == false ]]; then
+    fetch_directory_sizes
 
-sync_verb="syncing"
-if [[ "$SYNC_REMOTE" == true ]]; then
-    sync_verb="copying"
-elif [[ "$SYNC_PUSH" == true ]]; then
-    sync_verb="pushing"
-fi
-if ! gum confirm "Proceed with $sync_verb these directories?"; then
-    echo "❌ Sync cancelled."
-    exit 0
-fi
-
-if [[ "$DELETE_FILES" == true ]]; then
     echo
-    delete_prompt=""
+    echo "📦 Selected directories:"
+    for directory in "${FILTERED_DIRECTORIES[@]}"; do
+        dir_size="${DIR_SIZES[$directory]:-?}"
+        echo "   $directory ($dir_size)"
+    done
+    echo
     if [[ "$SYNC_REMOTE" == true ]]; then
-        delete_prompt="Delete files on $TARGET_HOST that don't exist on $SOURCE_HOST?"
+        echo "📍 Source host: $SOURCE_HOST"
+        echo "📍 Target host: $TARGET_HOST"
     elif [[ "$SYNC_PUSH" == true ]]; then
-        delete_prompt="Delete files on $SOURCE_HOST that don't exist locally?"
+        echo "📍 Remote host: $SOURCE_HOST"
     else
-        delete_prompt="Delete files in destination that don't exist on $SOURCE_HOST?"
+        echo "📍 Source host: $SOURCE_HOST"
     fi
-    if gum confirm --default=false \
-        --affirmative="Yes, delete extra files" \
-        --negative="No, keep all existing files (merge mode)" \
-        "$delete_prompt"; then
+    if [[ "$SYNC_REMOTE" == true ]]; then
+        echo "📍 Source base: $REMOTE_BASE"
+        echo "📍 Target base: $TARGET_REMOTE_BASE"
+    elif [[ "$SYNC_PUSH" == true ]]; then
+        echo "📍 Remote base: $REMOTE_BASE"
+        echo "📍 Local base: $LOCAL_BASE"
+    else
+        echo "📍 Remote base: $REMOTE_BASE"
+        echo "📍 Local base: $LOCAL_BASE"
+    fi
+    if [[ "$SYNC_REMOTE" == true ]]; then
+        echo "📍 Direction: remote → remote"
+    elif [[ "$SYNC_PUSH" == true ]]; then
+        echo "📍 Direction: push (local → remote)"
+    else
+        echo "📍 Direction: pull (remote → local)"
+    fi
+    if [[ "$DELETE_MODE" == "no-delete" ]]; then
+        echo "⚠️  Merge mode: files will not be deleted"
+    elif [[ "$DELETE_MODE" == "delete" ]]; then
+        echo "⚠️  Delete mode: extra destination files will be deleted"
+    fi
+    echo
+
+    sync_verb="syncing"
+    if [[ "$SYNC_REMOTE" == true ]]; then
+        sync_verb="copying"
+    elif [[ "$SYNC_PUSH" == true ]]; then
+        sync_verb="pushing"
+    fi
+    ensure_cmd gum
+    if ! gum confirm "Proceed with $sync_verb these directories?"; then
+        echo "❌ Sync cancelled."
+        exit 0
+    fi
+
+    if [[ "$DELETE_MODE" == "delete" ]]; then
         DELETE_FILES=true
+    elif [[ "$DELETE_MODE" == "no-delete" ]]; then
+        DELETE_FILES=false
+    else
+        echo
+        delete_prompt=""
         if [[ "$SYNC_REMOTE" == true ]]; then
-            echo "ℹ️  Delete mode: target files will be deleted to match source exactly"
+            delete_prompt="Delete files on $TARGET_HOST that don't exist on $SOURCE_HOST?"
         elif [[ "$SYNC_PUSH" == true ]]; then
-            echo "ℹ️  Delete mode: remote files will be deleted to match local exactly"
+            delete_prompt="Delete files on $SOURCE_HOST that don't exist locally?"
         else
-            echo "ℹ️  Delete mode: local files will be deleted to match remote exactly"
+            delete_prompt="Delete files in destination that don't exist on $SOURCE_HOST?"
         fi
+        if gum confirm --default=false \
+            --affirmative="Yes, delete extra files" \
+            --negative="No, keep all existing files (merge mode)" \
+            "$delete_prompt"; then
+            DELETE_FILES=true
+            if [[ "$SYNC_REMOTE" == true ]]; then
+                echo "ℹ️  Delete mode: target files will be deleted to match source exactly"
+            elif [[ "$SYNC_PUSH" == true ]]; then
+                echo "ℹ️  Delete mode: remote files will be deleted to match local exactly"
+            else
+                echo "ℹ️  Delete mode: local files will be deleted to match remote exactly"
+            fi
+        else
+            DELETE_FILES=false
+            echo "ℹ️  Merge mode: files will not be deleted"
+        fi
+    fi
+else
+    if [[ "$DELETE_MODE" == "delete" ]]; then
+        DELETE_FILES=true
     else
         DELETE_FILES=false
-        echo "ℹ️  Merge mode: files will not be deleted"
     fi
 fi
+
+REPLAY_CMD="$(build_replay_cmd)"
 
 echo
 if [[ "$SYNC_REMOTE" == true ]]; then
@@ -624,15 +794,17 @@ fi
 
 directory_count=${#FILTERED_DIRECTORIES[@]}
 current_dir=0
-staging_root=""
 if [[ "$SYNC_REMOTE" == true ]]; then
     staging_root="$(mktemp -d "${TMPDIR:-/tmp}/drs-remote.XXXXXX")"
-    trap '[[ -z "${staging_root:-}" ]] || rm -rf "$staging_root"' EXIT
 fi
 
 for directory in "${FILTERED_DIRECTORIES[@]}"; do
     current_dir=$((current_dir + 1))
-    dir_size="${DIR_SIZES[$directory]:-?}"
+    dir_size="${DIR_SIZES[$directory]:-}"
+    size_suffix=""
+    if [[ -n "$dir_size" ]]; then
+        size_suffix=" ($dir_size)"
+    fi
 
     rsync_delete_flag=""
     if [[ "$DELETE_FILES" == true ]]; then
@@ -644,30 +816,30 @@ for directory in "${FILTERED_DIRECTORIES[@]}"; do
         rsync_src="${SOURCE_HOST}:${REMOTE_BASE}/${directory}/"
         rsync_dest="${TARGET_HOST}:${TARGET_REMOTE_BASE}/${directory}/"
         echo
-        echo "📂 [$current_dir/$directory_count] Copying: $directory ($dir_size)"
+        echo "📂 [$current_dir/$directory_count] Copying: ${directory}${size_suffix}"
         echo "   From: $rsync_src"
         echo "   To: $rsync_dest"
         echo
         mkdir -p "$staging_dir"
         rsync -az --info=progress2 --no-inc-recursive "$rsync_src" "$staging_dir/"
-        ssh "$TARGET_HOST" mkdir -p "${TARGET_REMOTE_BASE}/${directory}"
+        ssh "$TARGET_HOST" mkdir -p "$(printf '%q' "${TARGET_REMOTE_BASE}/${directory}")"
         rsync -az $rsync_delete_flag --info=progress2 --no-inc-recursive "$staging_dir/" "$rsync_dest"
         rm -rf "$staging_dir"
     elif [[ "$SYNC_PUSH" == true ]]; then
         rsync_src="${LOCAL_BASE}/${directory}/"
         rsync_dest="${SOURCE_HOST}:${REMOTE_BASE}/${directory}/"
         echo
-        echo "📂 [$current_dir/$directory_count] Pushing: $directory ($dir_size)"
+        echo "📂 [$current_dir/$directory_count] Pushing: ${directory}${size_suffix}"
         echo "   From: $rsync_src"
         echo "   To: $rsync_dest"
         echo
-        ssh "$SOURCE_HOST" mkdir -p "${REMOTE_BASE}/${directory}"
+        ssh "$SOURCE_HOST" mkdir -p "$(printf '%q' "${REMOTE_BASE}/${directory}")"
         rsync -az $rsync_delete_flag --info=progress2 --no-inc-recursive "$rsync_src" "$rsync_dest"
     else
         rsync_src="${SOURCE_HOST}:${REMOTE_BASE}/${directory}/"
         rsync_dest="${LOCAL_BASE}/${directory}/"
         echo
-        echo "📂 [$current_dir/$directory_count] Syncing: $directory ($dir_size)"
+        echo "📂 [$current_dir/$directory_count] Syncing: ${directory}${size_suffix}"
         echo "   From: $rsync_src"
         echo "   To: $rsync_dest"
         echo
@@ -689,3 +861,4 @@ else
     echo "🎉 All syncs from $SOURCE_HOST completed successfully!"
     echo "📁 Files synced to: $LOCAL_BASE"
 fi
+print_replay_cmd

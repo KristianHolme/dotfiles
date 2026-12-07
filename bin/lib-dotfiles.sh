@@ -56,6 +56,31 @@ ensure_cmd() {
     done
 }
 
+# Quote one argument for copy-paste into POSIX/bash shells.
+dotfiles_shell_quote() {
+    local arg="$1"
+    local safe_re='^[a-zA-Z0-9_./:@%+=,-]+$'
+    if [[ -n "$arg" && "$arg" =~ $safe_re ]]; then
+        printf '%s' "$arg"
+    else
+        printf "'%s'" "${arg//\'/\'\\\'\'}"
+    fi
+}
+
+# Format a command array into a single shell-quoted line.
+dotfiles_format_cmd() {
+    local out="" arg quoted
+    for arg in "$@"; do
+        quoted="$(dotfiles_shell_quote "$arg")"
+        if [[ -z "$out" ]]; then
+            out="$quoted"
+        else
+            out+=" $quoted"
+        fi
+    done
+    printf '%s\n' "$out"
+}
+
 # True when mikefarah go-yq is on PATH (the preferred TOML parser).
 go_yq_available() {
     command -v yq >/dev/null 2>&1 && yq --version 2>/dev/null | grep -q mikefarah

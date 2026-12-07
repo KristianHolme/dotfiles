@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
 # Free-copy mode for dotfiles-rsync-ssh.sh: any files and directories into one folder.
-# The rsync script's mode menu execs this file. Usage: ./dotfiles-copy-ssh.sh [source] [target]
+# The rsync script's mode menu execs this file. Usage: ./dotfiles-copy-ssh.sh [source] [target] [options]
 
 set -Eeuo pipefail
 
@@ -15,14 +15,20 @@ TARGET=""
 DEST=""
 CLI_SOURCE=""
 CLI_TARGET=""
+CLI_DEST=""
+CLI_PATHS=()
+AUTO_YES=false
 SELECTED_HOST=""
 POSITIONAL=()
 PATHS=()
 declare -A SIZES=()
+REPLAY_CMD=""
+REPLAY_PRINTED=false
+staging_root=""
 
 usage() {
     cat <<EOF
-Usage: $0 [source] [target]
+Usage: $0 [source] [target] [options]
 
 Copy selected files and directories into one directory on another host.
 Source and target are hosts.toml aliases, or "local" for this machine.
@@ -39,12 +45,55 @@ A name that already exists in the destination is updated. Extra files already th
 Remote-to-remote copies pass through this machine. The source host does not SSH to the target.
 Yazi opens at \$HOME on each host.
 
+Options:
+  --path <path>        Source file or directory to copy (repeatable; skips source yazi)
+  --dest <dir>         Destination directory on target (skips target yazi)
+  -y, --yes            Skip size summary and confirmation prompt
+  -h, --help           Show this help message
+
 Examples:
   $0
   $0 fox
   $0 local ml3
   $0 fox local
+  $0 fox local --path /path/on/fox --dest /local/dest --yes
 EOF
+}
+
+print_replay_cmd() {
+    if [[ -n "${REPLAY_CMD:-}" && "$REPLAY_PRINTED" != true ]]; then
+        REPLAY_PRINTED=true
+        echo
+        echo "🔁 Repeat directly:"
+        printf '%s\n' "$REPLAY_CMD"
+    fi
+}
+
+cleanup() {
+    if [[ -n "${staging_root:-}" ]]; then
+        rm -rf "$staging_root"
+    fi
+    print_replay_cmd
+}
+trap cleanup EXIT
+
+build_replay_cmd() {
+    local -a cmd
+    local path
+
+    if [[ -n "${DOTFILES_RSYNC_REPLAY_BASE:-}" ]]; then
+        cmd=("$DOTFILES_RSYNC_REPLAY_BASE" --free)
+    else
+        cmd=("dotfiles-copy-ssh.sh")
+    fi
+
+    cmd+=("$SOURCE" "$TARGET")
+    for path in "${PATHS[@]}"; do
+        cmd+=(--path "$path")
+    done
+    cmd+=(--dest "$DEST" --yes)
+
+    dotfiles_format_cmd "${cmd[@]}"
 }
 
 host_is_local() {
@@ -83,6 +132,7 @@ normalize_host_arg() {
 }
 
 select_host_interactive() {
+    ensure_cmd gum
     local header="$1" exclude_id="${2:-}"
     local -a options=() rest=() machines=()
     local selected="" group_name="" alias="" machine=""
@@ -212,6 +262,7 @@ choose_on_host() {
     local output="" status=0
 
     if host_is_local "$host"; then
+        ensure_cmd yazi
         output="$("$CHOOSER" --mode "$mode")" || status=$?
         if [[ $status -ne 0 ]]; then
             exit "$status"
@@ -313,6 +364,26 @@ copy_item() {
 
 while [[ $# -gt 0 ]]; do
     case $1 in
+    --path)
+        if [[ $# -lt 2 || -z "$2" ]]; then
+            echo "❌ --path requires a non-empty path." >&2
+            exit 1
+        fi
+        CLI_PATHS+=("$2")
+        shift 2
+        ;;
+    --dest)
+        if [[ $# -lt 2 || -z "$2" ]]; then
+            echo "❌ --dest requires a non-empty directory path." >&2
+            exit 1
+        fi
+        CLI_DEST="$2"
+        shift 2
+        ;;
+    -y | --yes)
+        AUTO_YES=true
+        shift
+        ;;
     -h | --help)
         usage
         exit 0
@@ -343,7 +414,7 @@ case ${#POSITIONAL[@]} in
     ;;
 esac
 
-ensure_cmd gum yazi rsync
+ensure_cmd rsync
 
 if [[ -n "$CLI_SOURCE" ]]; then
     SOURCE="$(normalize_host_arg "$CLI_SOURCE")"
@@ -360,7 +431,11 @@ if [[ -n "$CLI_TARGET" ]]; then
     fi
 fi
 
-choose_on_host "$SOURCE" paths PATHS
+if [[ ${#CLI_PATHS[@]} -gt 0 ]]; then
+    PATHS=("${CLI_PATHS[@]}")
+else
+    choose_on_host "$SOURCE" paths PATHS
+fi
 if [[ ${#PATHS[@]} -eq 0 ]]; then
     echo "❌ No selection made. Exiting."
     exit 0
@@ -376,13 +451,25 @@ if [[ -z "$TARGET" ]]; then
     fi
 fi
 
-DEST_PATHS=()
-choose_on_host "$TARGET" dir DEST_PATHS
-if [[ ${#DEST_PATHS[@]} -eq 0 ]]; then
-    echo "❌ No destination selected. Exiting."
-    exit 0
+if [[ -n "$CLI_DEST" ]]; then
+    DEST="$CLI_DEST"
+else
+    DEST_PATHS=()
+    choose_on_host "$TARGET" dir DEST_PATHS
+    if [[ ${#DEST_PATHS[@]} -eq 0 ]]; then
+        echo "❌ No destination selected. Exiting."
+        exit 0
+    fi
+    DEST="${DEST_PATHS[0]}"
 fi
-DEST="${DEST_PATHS[0]}"
+
+if [[ "$DEST" != "/" ]]; then
+    DEST="${DEST%/}"
+fi
+if [[ -z "$DEST" ]]; then
+    echo "❌ Invalid destination directory." >&2
+    exit 1
+fi
 
 if ! host_is_local "$SOURCE"; then
     ensure_ssh_controlmaster "$SOURCE"
@@ -391,32 +478,41 @@ if ! host_is_local "$TARGET"; then
     ensure_ssh_controlmaster "$TARGET"
 fi
 
-fetch_sizes "$SOURCE" "${PATHS[@]}"
+if [[ "$AUTO_YES" == false ]]; then
+    fetch_sizes "$SOURCE" "${PATHS[@]}"
 
-echo
-echo "📦 Selected items:"
-for path in "${PATHS[@]}"; do
-    printf '   %s (%s)\n' "$path" "${SIZES[$path]:-?}"
-done
-echo
-printf '📍 Source: %s\n' "$(host_label "$SOURCE")"
-printf '📍 Target: %s\n' "$(host_label "$TARGET")"
-printf '📍 Destination: %s\n' "$(dest_display)"
-echo
+    echo
+    echo "📦 Selected items:"
+    for path in "${PATHS[@]}"; do
+        printf '   %s (%s)\n' "$path" "${SIZES[$path]:-?}"
+    done
+    echo
+    printf '📍 Source: %s\n' "$(host_label "$SOURCE")"
+    printf '📍 Target: %s\n' "$(host_label "$TARGET")"
+    printf '📍 Destination: %s\n' "$(dest_display)"
+    echo
 
-if ! gum confirm "Copy these ${#PATHS[@]} items into $(dest_display)?"; then
-    echo "❌ Copy cancelled."
-    exit 0
+    ensure_cmd gum
+    if ! gum confirm "Copy these ${#PATHS[@]} items into $(dest_display)?"; then
+        echo "❌ Copy cancelled."
+        exit 0
+    fi
 fi
+
+REPLAY_CMD="$(build_replay_cmd)"
 
 echo
 echo "🚀 Starting copy..."
 
-staging_root=""
+if host_is_local "$TARGET"; then
+    mkdir -p "$DEST"
+else
+    ssh "$TARGET" mkdir -p "$(printf '%q' "$DEST")"
+fi
+
 if ! host_is_local "$SOURCE" && ! host_is_local "$TARGET"; then
     # Stage locally: the source host does not need an SSH path to the target.
     staging_root="$(mktemp -d "${TMPDIR:-/tmp}/dotfiles-copy.XXXXXX")"
-    trap '[[ -z "${staging_root:-}" ]] || rm -rf "$staging_root"' EXIT
 fi
 
 count=${#PATHS[@]}
@@ -424,8 +520,13 @@ current=0
 for path in "${PATHS[@]}"; do
     current=$((current + 1))
     name="$(item_name "$path")"
+    size="${SIZES[$path]:-}"
+    size_suffix=""
+    if [[ -n "$size" ]]; then
+        size_suffix=" ($size)"
+    fi
     echo
-    printf '📂 [%s/%s] Copying: %s (%s)\n' "$current" "$count" "$name" "${SIZES[$path]:-?}"
+    printf '📂 [%s/%s] Copying: %s%s\n' "$current" "$count" "$name" "$size_suffix"
     printf '   From: %s\n' "$path"
     if host_is_local "$TARGET"; then
         printf '   To: %s/%s\n' "$DEST" "$name"
@@ -439,3 +540,4 @@ done
 
 echo
 printf '🎉 Copy into %s completed.\n' "$(dest_display)"
+print_replay_cmd
