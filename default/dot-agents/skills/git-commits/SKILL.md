@@ -1,13 +1,13 @@
 ---
 name: git-commits
 description: >-
-  Create git commits using repository conventions and safety rules. Use when the
-  user asks to commit, create a commit, or stage and commit changes.
+  Create git commits using repository conventions and safety rules. Use when
+  committing changes after completing a meaningful unit of work, or when the user asks to commit.
 ---
 
 # Git commits
 
-Only create commits when the user explicitly asks. If unclear, ask first.
+Commit and push on the user's own repos and branches after each meaningful unit of work. Ask before adding or updating large/binary files (data, figures, images, PDFs) or pushing to repos owned by others.
 
 ## Safety
 
@@ -24,7 +24,6 @@ Only create commits when the user explicitly asks. If unclear, ask first.
 - NEVER use interactive git flags (`-i`, `rebase -i`, `add -i`)
 - Do not commit secrets (`.env`, `credentials.json`, …); warn if asked to
 - Do not create empty commits when there is nothing to commit
-- Do not push unless the user explicitly asks
 
 ## Workflow
 

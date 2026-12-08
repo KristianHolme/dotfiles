@@ -7,7 +7,7 @@ description: Instructions for updating system configuration. Use when modifying 
 
 - Edit only inside `~/dotfiles/default/`, the single stow package. Never edit `/usr/share/omarchy/` or `~/.local/share/omarchy`; read them to learn commands and idioms.
 - For omarchy tasks, invoke the `omarchy` skill.
-- Do not commit or amend unless asked. Do not add tests or example files unless asked.
+- Do not add tests or example files unless asked.
 - Make minimal, targeted edits.
 
 ## Layout
