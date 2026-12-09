@@ -2,11 +2,13 @@
 ratio = [1, 2, 4]
 linemode = "size"
 
-# Zoom/image preview ceiling (defaults 600×900 are too small for zoom.yazi).
+# Small previews keep scrolling fast over SSH; full res via `g v` (rex open).
+# Also caps zoom.yazi.
 # Effective size is still min(these, preview pane pixels).
 [preview]
-max_width = 4096
-max_height = 4096
+max_width = 600
+max_height = 600
+image_delay = 200
 
 [[plugin.prepend_previewers]]
 url = "*.{md,markdown}"

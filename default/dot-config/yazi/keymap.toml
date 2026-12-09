@@ -14,6 +14,11 @@ run = "plugin preview-resize reset"
 desc = "Reset pane ratios to default"
 
 [[mgr.prepend_keymap]]
+on = ["g", "v"]
+run = 'shell --orphan -- rex open "$@"'
+desc = "Open on Rex client (full res)"
+
+[[mgr.prepend_keymap]]
 on = "+"
 run = "plugin zoom 1"
 desc = "Zoom in preview image"
