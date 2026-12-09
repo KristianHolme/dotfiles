@@ -19,6 +19,8 @@ Use Makie (not a specific backend) for all plotting. Assume all features are ava
 
 ## Layouts and Axes
 - Create a top-level `Figure()` and place plots via `fig[row, col]`.
+- Set `tellwidth = false` on spanning title or header `Label`s (`fig[0, 1:n]`).
+- Use `L"..."` (`LaTeXString`) for mathematical labels, and plot reference curves before solver curves so solver lines stay on top.
 - Use nested layouts with `fig[row, col][subrow, subcol]` to build sections.
 - Prefer explicit `Axis` creation for clarity in complex layouts.
 - Use `Colorbar` and `Legend` in adjacent layout cells rather than overlaying.
@@ -33,4 +35,4 @@ If a static plot may be reused later in dynamic visualizations, ask whether the 
 - Prefer explicit axis labels and titles for clarity.
 
 ## Saving
-Guard display with `isinteractive() && display(fig)`. A human in a REPL sees the figure; a headless run by the agent only saves, so no window pops up on the user's desktop. Inspect saved files by reading them.
+Guard display with `isinteractive() && display(fig)`. A human in a REPL sees the figure; a headless run by the agent only saves, so no window pops up on the user's desktop. For `LScene` 3D saves with explicit `eyeposition`/`lookat`, set `cam.settings.center[] = false` before `save()`. Inspect saved files by reading them: verify every curve matches its legend style and color and nothing is clipped.

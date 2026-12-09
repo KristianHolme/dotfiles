@@ -19,6 +19,9 @@ none, ask the user.
 
 ## Submit
 
+- Confirm user approval before submitting unless already authorized.
+- Grep modified job and Julia scripts for renamed symbols and run a short local smoke check before `sbatch`.
+
 Submit the same tasks on all three clusters, Olivia first, unless the user
 names clusters. On each cluster:
 
@@ -34,9 +37,9 @@ names clusters. On each cluster:
 
 | Cluster | Account | Project area | GPU partition | Notes |
 |---------|---------|--------------|---------------|-------|
-| Olivia | `nn9886k` | `/cluster/projects/nn9886k/kholme` | `accel` (GH200, aarch64; about 2× an A100) | Only `accel` works, so Slurm failure-notify jobs fail to submit; the watch sends those notices. GPUs are `Exclusive_Process`: keep MPS on for several processes per GPU. |
+| Olivia | `nn9886k` | `/cluster/projects/nn9886k/kholme` | `accel` (GH200, aarch64; about 2× an A100) | Only `accel` works, so Slurm failure-notify jobs fail to submit; the watch sends those notices. GPUs are `Exclusive_Process`: keep MPS on for several processes per GPU. Use `--qos=devel` for short runs (45 min wall limit; pack ≤35 min). Exclude `gpu-1-111` if jobs hang with 0-byte logs. |
 | Saga | `nn9886k` | `/cluster/projects/nn9886k/kholme` | `a100` (A100 80 GB, AMD hosts) | Notify partition `normal`. |
-| Fox | `ec12` | `/fp/projects01/ec12/ec-kholme` | `accel` (mixed GPU types) | The 10 TB project disk has been full: check free space first. |
+| Fox | `ec12` | `/fp/projects01/ec12/ec-kholme` | `accel` (mixed GPU types) | The 10 TB project disk has been full: check free space first. `df -h` hides the 10 TB project quota; `SIGBUS` on writes indicates quota full. |
 
 Write the watch state to a file in the project's git-ignored output folder.
 Its header holds the done criterion and the post-run step; below it, per
@@ -77,8 +80,10 @@ context, so wake only on events:
 Use the short cron prompt `slurm-watch check <state file>`: the file, not the
 prompt, holds what to check and what to do when done. Fetch `CronCreate` with
 ToolSearch. Elsewhere use the harness's scheduler; with none, say that
-monitoring ends with the session. Do not poll a cluster more often than
-every 30 s.
+monitoring ends with the session. Combine `squeue`, `sacct`, and log checks for
+a cluster into one SSH call rather than back-to-back calls; do not poll a
+cluster more often than every 30 s, and never end a turn with active jobs
+without an armed timer or waiter.
 
 At each check:
 

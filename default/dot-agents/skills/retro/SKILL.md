@@ -19,6 +19,7 @@ A single disliked behavior, or a preference for how to work from now on, is `rem
 
 1. Read `writing-for-agents` before proposing a skill, `AGENTS.md`, or `CLAUDE.md` edit.
 2. Read the session the user names. If they name none, use the current one. On this machine, transcripts live in:
+   - Antigravity: `~/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/transcript.jsonl`
    - Cursor: `~/.cursor/projects/<project>/agent-transcripts/`
    - Codex: `~/.codex/sessions/`
    - Claude: `~/.claude/projects/` and `~/.claude/transcripts/`
