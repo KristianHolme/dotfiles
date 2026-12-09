@@ -8,7 +8,7 @@ linemode = "size"
 [preview]
 max_width = 600
 max_height = 600
-image_delay = 200
+image_delay = 100
 
 [[plugin.prepend_previewers]]
 url = "*.{md,markdown}"
