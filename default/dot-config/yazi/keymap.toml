@@ -15,7 +15,7 @@ desc = "Reset pane ratios to default"
 
 [[mgr.prepend_keymap]]
 on = ["g", "v"]
-run = 'shell --orphan -- rex open "$@"'
+run = 'shell --orphan -- rex open %s'
 desc = "Open on Rex client (full res)"
 
 [[mgr.prepend_keymap]]
