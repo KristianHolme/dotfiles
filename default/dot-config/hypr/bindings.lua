@@ -15,6 +15,10 @@ hl.unbind("SUPER + CTRL + RIGHT")
 o.bind("SUPER + CTRL + LEFT", "Fain quick terminal at the left", "rex do quick.toggle position=left")
 o.bind("SUPER + CTRL + RIGHT", "Fain quick terminal at the right", "rex do quick.toggle position=right")
 
+-- Omarchy default here is Folio.
+hl.unbind("SUPER + SHIFT + F")
+o.bind("SUPER + SHIFT + F", "File manager", "uwsm-app -- nautilus --new-window")
+
 -- Quattro default here is nautilus in the current directory.
 -- Unbind must match Omarchy's string exactly (modifier order matters).
 hl.unbind("SUPER + ALT + SHIFT + F")
