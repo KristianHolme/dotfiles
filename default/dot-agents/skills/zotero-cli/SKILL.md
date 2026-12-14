@@ -3,7 +3,7 @@ name: zotero-cli
 description: Read and write a Zotero library from the shell with the `zotero-cli` command - search papers by keyword or meaning, read PDF full text and page ranges, get and set metadata, manage collections, tags, notes and annotations, add items by DOI/URL/ISBN, and export bibliographies. Use whenever the user asks about their Zotero library, references, citations, papers they have saved, or their reading notes.
 metadata:
   upstream: zotero-mcp install-skill
-  last_refreshed: "2026-11-30"
+  last_refreshed: "2026-12-14"
   refresh_interval_days: "30"
 ---
 
@@ -15,7 +15,7 @@ metadata:
 ## Upstream refresh reminder
 
 Once per session when this skill loads: if today is **30 or more days** after
-`metadata.last_refreshed` (currently `2026-11-30`), remind the user once that
+`metadata.last_refreshed` (currently `2026-12-14`), remind the user once that
 the vendored skill may be stale, and offer to refresh:
 
 1. `tmp=$(mktemp -d) && zotero-mcp install-skill --target agents --root "$tmp" --force`
@@ -97,6 +97,14 @@ built by an earlier version, with its passages in the article-level ChromaDB
 collection. Search still works; go ahead. Tell the user once, with the steps it
 lists, and that only the update in the last step embeds anything (billed with a
 paid embedding API). Ask before running any of it; never migrate on your own.
+
+The same section, or a "Legacy records" note, appears when old records still
+store an item's passages under the item's key. They keep working and
+`zotero-mcp migrate-index` re-keys them without embedding anything, but treat
+it the same way: report it once and ask first. Semantic hits are parent items;
+a hit on one of several files shows `Attachment:` in its Location line. Filters
+on `title`, `doi`, `tags`, `item_type` and the like read current Zotero data,
+and `tags` means "has this tag".
 
 Every search covers one library — the active one. When you don't know which
 library holds something, or a search comes up empty and the item might live in
